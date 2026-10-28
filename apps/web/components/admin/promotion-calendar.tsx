@@ -470,60 +470,63 @@ export function PromotionCalendar({
     );
   };
 
-  /** One bar in the grid; `thin` for permanent promotions. */
+  /**
+   * One bar in the grid; `thin` for permanent promotions. Drawn as one
+   * segment per day so every day card stays visually separate. The first
+   * segment carries the bar's test id and its start/end columns.
+   */
   const bar = (b: CalendarBar, rowIndex: number, thin: boolean) => {
     const i = byId.get(b.id)!;
     const Icon = thin ? InfinityIcon : KIND_STYLE[i.kind].Icon;
-    const key = `${b.id}:${b.startCol}`;
-    return (
-      <div
-        key={key}
-        className="flex min-w-0"
-        style={{
-          gridColumn: `${b.startCol + 1} / ${b.endCol + 2}`,
-          gridRow: rowIndex,
-        }}
-      >
-        {withTooltip(
-          i,
-          key,
-          <button
-            type="button"
-            data-testid={`promotion-calendar-bar-${b.id}`}
-            data-status={i.status}
-            data-permanent={thin ? 'true' : undefined}
-            data-start-col={b.startCol}
-            data-end-col={b.endCol}
-            aria-label={describe(i)}
-            onClick={() => onSelect?.(i.promotion)}
-            className={cn(
-              'flex min-w-0 flex-1 items-center gap-1 text-left leading-none',
-              thin ? 'h-3.5 text-[10.5px] font-medium' : 'h-5 text-[11px] font-medium',
-              'transition-shadow hover:shadow-xs focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
-              surface(i),
-              thin && i.status !== 'paused' && i.status !== 'ended' && 'text-text-muted',
-              b.continuesLeft
-                ? 'rounded-l-none border-l-0 pl-1'
-                : cn('ml-1 rounded-l-xs pl-1.5', thin ? 'border-l-2' : 'border-l-[3px]'),
-              b.continuesRight ? 'rounded-r-none pr-1' : 'mr-1 rounded-r-xs pr-1.5',
-            )}
-          >
-            {b.continuesLeft ? (
-              <ChevronLeft className="size-3 shrink-0 text-text-subtle" strokeWidth={1.5} aria-hidden />
-            ) : null}
-            <Icon
-              className={cn('shrink-0', thin ? 'size-2.5' : 'size-3', thin ? 'text-text-subtle' : iconTone(i))}
-              strokeWidth={1.5}
-              aria-hidden
-            />
-            <span className="min-w-0 flex-1 truncate">{i.title}</span>
-            {b.continuesRight ? (
-              <ChevronRight className="size-3 shrink-0 text-text-subtle" strokeWidth={1.5} aria-hidden />
-            ) : null}
-          </button>,
-        )}
-      </div>
-    );
+    const cols = Array.from({ length: b.endCol - b.startCol + 1 }, (_, k) => b.startCol + k);
+    return cols.map((col, k) => {
+      const first = k === 0;
+      const startsHere = first && !b.continuesLeft;
+      const key = `${b.id}:${b.startCol}:${col}`;
+      return (
+        <div
+          key={key}
+          className="flex min-w-0 px-1"
+          style={{ gridColumn: col + 1, gridRow: rowIndex }}
+        >
+          {withTooltip(
+            i,
+            key,
+            <button
+              type="button"
+              data-testid={first ? `promotion-calendar-bar-${b.id}` : `promotion-calendar-bar-${b.id}-day-${col}`}
+              data-status={i.status}
+              data-permanent={thin ? 'true' : undefined}
+              data-start-col={first ? b.startCol : undefined}
+              data-end-col={first ? b.endCol : undefined}
+              aria-label={describe(i)}
+              onClick={() => onSelect?.(i.promotion)}
+              className={cn(
+                'flex min-w-0 flex-1 items-center gap-1 rounded-xs pr-1.5 text-left leading-none',
+                thin ? 'h-3.5 text-[10.5px] font-medium' : 'h-5 text-[11px] font-medium',
+                'transition-shadow hover:shadow-xs focus-visible:relative focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+                surface(i),
+                thin && i.status !== 'paused' && i.status !== 'ended' && 'text-text-muted',
+                startsHere ? cn('pl-1.5', thin ? 'border-l-2' : 'border-l-[3px]') : 'border-l-0 pl-1.5',
+              )}
+            >
+              {first && b.continuesLeft ? (
+                <ChevronLeft className="size-3 shrink-0 text-text-subtle" strokeWidth={1.5} aria-hidden />
+              ) : null}
+              <Icon
+                className={cn('shrink-0', thin ? 'size-2.5' : 'size-3', thin ? 'text-text-subtle' : iconTone(i))}
+                strokeWidth={1.5}
+                aria-hidden
+              />
+              <span className="min-w-0 flex-1 truncate">{i.title}</span>
+              {k === cols.length - 1 && b.continuesRight ? (
+                <ChevronRight className="size-3 shrink-0 text-text-subtle" strokeWidth={1.5} aria-hidden />
+              ) : null}
+            </button>,
+          )}
+        </div>
+      );
+    });
   };
 
   // Agenda: per week, every promotion with a run day in it, with those days.
@@ -589,7 +592,7 @@ export function PromotionCalendar({
 
         {/* Month grid (md and up) */}
         <div className="hidden md:block" data-testid="promotion-calendar-grid">
-          <div className="grid grid-cols-7 border-t border-border-soft">
+          <div className="grid grid-cols-7 gap-x-1.5 border-t border-border-soft px-2">
             {WEEKDAY_KEYS.map((key) => (
               <div
                 key={key}
@@ -615,21 +618,19 @@ export function PromotionCalendar({
             return (
               <div
                 key={week.days[0]}
-                className={cn('relative border-t border-border-soft', wi === datedWeeks.length - 1 && 'rounded-b-card')}
+                className={cn('relative px-2 pt-1.5', wi === datedWeeks.length - 1 && 'pb-2')}
                 data-testid="promotion-calendar-week"
               >
                 {/* Day cell backgrounds */}
-                <div className="absolute inset-0 grid grid-cols-7" aria-hidden>
+                <div className="absolute inset-x-2 bottom-0 top-1.5 grid grid-cols-7 gap-x-1.5" aria-hidden>
                   {week.days.map((day, di) => {
                     const inMonth = dateOfDay(day).getUTCMonth() === anchor.month;
                     return (
                       <div
                         key={day}
                         className={cn(
-                          di > 0 && 'border-l border-border-soft',
-                          !inMonth && 'bg-bg',
-                          wi === datedWeeks.length - 1 && di === 0 && 'rounded-bl-card',
-                          wi === datedWeeks.length - 1 && di === 6 && 'rounded-br-card',
+                          'rounded-md border border-border-soft',
+                          inMonth ? 'bg-card' : 'bg-bg',
                         )}
                       />
                     );
@@ -637,7 +638,7 @@ export function PromotionCalendar({
                 </div>
 
                 <div
-                  className="relative grid min-h-[88px] grid-cols-7 content-start gap-y-0.5 pb-2"
+                  className="relative grid min-h-[88px] grid-cols-7 content-start gap-x-1.5 gap-y-0.5 pb-2"
                   style={{ gridTemplateRows: rows.join(' ') }}
                 >
                   {week.days.map((day, di) => {

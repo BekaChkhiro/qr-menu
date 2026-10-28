@@ -623,7 +623,7 @@ export function EditorPromotionsTab({ menuId, canUsePromotions, multilangUnlocke
         />
         <div
           data-testid="editor-promotions-grid"
-          className="grid grid-cols-1 gap-4 md:grid-cols-2"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
         >
           {visible.map(({ promotion, status }) => (
             <PromoCard
@@ -882,7 +882,7 @@ function PromotionsTabSkeleton() {
         <Skeleton className="h-8 w-24" />
         <Skeleton className="h-8 w-20" />
       </div>
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {Array.from({ length: 4 }).map((_, i) => (
           <div
             key={i}
