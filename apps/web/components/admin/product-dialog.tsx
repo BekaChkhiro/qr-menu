@@ -37,6 +37,8 @@ interface ProductDialogProps {
   multilangUnlocked?: boolean;
   /** Pass true when the user is on PRO (AR / 3D feature unlocked). */
   arUnlocked?: boolean;
+  /** T3.4 — Pass true when the user is on PRO (AI combo photo unlocked). */
+  aiComboImageUnlocked?: boolean;
   /**
    * Footer "Delete product" callback. Only shown when `product` is provided
    * (edit mode). Parent typically closes the drawer and opens a confirm
@@ -65,6 +67,7 @@ export function ProductDialog({
   showAllergens = false,
   multilangUnlocked = false,
   arUnlocked = false,
+  aiComboImageUnlocked = false,
   onDelete,
 }: ProductDialogProps) {
   const t = useTranslations('admin.products.drawer');
@@ -360,6 +363,8 @@ export function ProductDialog({
                 onForceLang={setActiveLang}
                 workingHours={workingHours}
                 comboProducts={menuProducts ?? []}
+                menuId={menuId}
+                aiComboImageUnlocked={aiComboImageUnlocked}
                 /* T24.20 — the strip used to sit in the drawer header above the
                    tab bar, reading as if it scoped the whole product. It only
                    scopes the name and description, so the form places it right

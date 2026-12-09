@@ -1457,7 +1457,22 @@
       "comboItemsLabel": "Included dishes (at least 2)",
       "comboItemsHint": "Pick the dishes included in this combo. You set its price.",
       "comboEmpty": "No dishes on this menu yet",
-      "comboMinError": "Pick at least 2 dishes"
+      "comboMinError": "Pick at least 2 dishes",
+      "comboAiImage": {
+        "button": "Create AI photo",
+        "generating": "Creating photo…",
+        "hint": "AI composes the combo photo from the selected dishes' photos. It can take 10–20 seconds.",
+        "needTwo": "Pick at least 2 dishes for an AI photo",
+        "missingPhotos": "{count, plural, one {# dish has no photo} other {# dishes have no photo}}",
+        "noPhotos": "The selected dishes have no photos — add photos to the dishes first",
+        "success": "AI photo created — save the product to keep it",
+        "error": "Could not create the AI photo. Try again.",
+        "notConfigured": "The AI photo service is not enabled yet",
+        "rateLimited": "Too many requests — try again later",
+        "lockedTitle": "AI combo photo — PRO",
+        "lockedBody": "Upgrade to PRO to create the combo photo with AI from your dishes' photos.",
+        "lockedCta": "Upgrade to PRO"
+      }
     },
     "variations": {
       "title": "Variations",

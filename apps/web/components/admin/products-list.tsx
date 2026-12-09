@@ -186,6 +186,7 @@ export function ProductsList({
   const canAddProduct = canCreate('product', totalMenuProducts);
   const multilangUnlocked = hasFeature('multilingual');
   const arUnlocked = hasFeature('arViewer');
+  const aiComboImageUnlocked = hasFeature('aiComboImage');
 
   const sensors = useSensors(
     useSensor(PointerSensor),
@@ -358,6 +359,7 @@ export function ProductsList({
         showAllergens={showAllergens}
         multilangUnlocked={multilangUnlocked}
         arUnlocked={arUnlocked}
+        aiComboImageUnlocked={aiComboImageUnlocked}
       />
 
       <ProductDialog
@@ -371,6 +373,7 @@ export function ProductsList({
         showAllergens={showAllergens}
         multilangUnlocked={multilangUnlocked}
         arUnlocked={arUnlocked}
+        aiComboImageUnlocked={aiComboImageUnlocked}
         onDelete={
           liveProductToEdit
             ? () => {

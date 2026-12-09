@@ -23,6 +23,7 @@ import type { WorkingHoursDay } from '@/lib/menu/working-hours';
 import { TagsInput } from './product-drawer/tags-input';
 import { ComboItemsPicker, type ComboPickerProduct } from './combo-items-picker';
 import { ProductImageField } from './product-drawer/product-image-field';
+import { ComboAiImageButton } from './product-drawer/combo-ai-image-button';
 import type { Product, Category } from '@/types/menu';
 
 export interface LangStatuses {
@@ -124,6 +125,10 @@ interface ProductFormProps {
   langTabs?: React.ReactNode;
   /** T1.9 — the menu's dishes offered in the combo picker (the product itself is excluded). */
   comboProducts?: ComboPickerProduct[];
+  /** T3.4 — the menu the product belongs to; the AI combo photo endpoint is per menu. */
+  menuId?: string;
+  /** T3.4 — PRO: generate the combo photo with AI from the component dishes' photos. */
+  aiComboImageUnlocked?: boolean;
 }
 
 export function ProductForm({
@@ -143,6 +148,8 @@ export function ProductForm({
   workingHours,
   langTabs,
   comboProducts = [],
+  menuId,
+  aiComboImageUnlocked = false,
 }: ProductFormProps) {
   const t = useTranslations('admin.products.form');
   const tActions = useTranslations('actions');
@@ -517,6 +524,15 @@ export function ProductForm({
               comboPrice={price}
             />
             <p className="mt-1.5 text-[12px] text-text-muted">{t('comboItemsHint')}</p>
+            {/* T3.4 — AI combo photo from the selected dishes' photos (PRO). */}
+            <ComboAiImageButton
+              menuId={menuId}
+              componentIds={comboItems}
+              products={comboProducts}
+              unlocked={aiComboImageUnlocked}
+              disabled={isLoading}
+              onGenerated={(url) => setValue('imageUrl', url, { shouldDirty: true })}
+            />
             {errors.comboItems && (
               <p
                 data-testid="product-combo-min-error"

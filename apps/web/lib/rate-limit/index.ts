@@ -131,6 +131,14 @@ export const tableJoinLimiter = createLimiter({
   windowSeconds: 10 * 60,
 });
 
+// T3.4 — each AI combo photo is a paid Gemini call; 20 per user per hour is far
+// above honest use (a few retries per combo) and caps a runaway client.
+export const aiComboImageLimiter = createLimiter({
+  prefix: 'rl:ai:combo-image',
+  limit: 20,
+  windowSeconds: 60 * 60,
+});
+
 /** Helper: extract the client IP from the request. Falls back to "unknown". */
 export function getClientIp(request: Request): string {
   const xff = request.headers.get('x-forwarded-for');

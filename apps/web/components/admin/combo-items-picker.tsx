@@ -15,6 +15,8 @@ export interface ComboPickerProduct {
   nameKa: string;
   price: number | string;
   kind?: 'STANDARD' | 'COMBO';
+  /** T3.4 — lets the AI combo photo say which components have no photo. */
+  imageUrl?: string | null;
 }
 
 interface ComboItemsPickerProps {
