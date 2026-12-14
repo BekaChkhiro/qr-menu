@@ -20,6 +20,7 @@ import {
   type MenuStarterTemplate,
 } from '@/lib/menu-templates';
 import { sanitizeMenuResponse } from '@/lib/menu-visibility';
+import { generateUniqueMenuSlug } from '@/lib/menu-slug';
 
 /**
  * GET /api/menus
@@ -246,23 +247,6 @@ export async function POST(request: NextRequest) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 type PrismaTx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
-
-async function generateUniqueMenuSlug(base: string): Promise<string> {
-  // Probe base, then base-2, base-3, … The race window here is small and
-  // `menu.slug` has a DB unique constraint, so Prisma will still reject a
-  // collision and the caller's catch block will return SLUG_EXISTS.
-  let candidate = base;
-  for (let i = 2; i < 50; i++) {
-    const taken = await prisma.menu.findUnique({
-      where: { slug: candidate },
-      select: { id: true },
-    });
-    if (!taken) return candidate;
-    candidate = `${base}-${i}`;
-  }
-  // Extremely unlikely fallback: append a random suffix.
-  return `${base}-${Math.random().toString(36).slice(2, 6)}`;
-}
 
 async function seedTemplateContent(
   tx: PrismaTx,

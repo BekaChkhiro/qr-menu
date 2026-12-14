@@ -31,6 +31,7 @@ export const PLAN_FEATURES = {
     arViewer: false,
     sharedTable: false,
     aiComboImage: false,
+    aiPromoBanner: false,
   },
   STARTER: {
     basicQR: true,
@@ -44,6 +45,7 @@ export const PLAN_FEATURES = {
     arViewer: false,
     sharedTable: false,
     aiComboImage: false,
+    aiPromoBanner: false,
   },
   PRO: {
     basicQR: true,
@@ -57,6 +59,7 @@ export const PLAN_FEATURES = {
     arViewer: true,
     sharedTable: true,
     aiComboImage: true,
+    aiPromoBanner: true,
   },
 } as const;
 

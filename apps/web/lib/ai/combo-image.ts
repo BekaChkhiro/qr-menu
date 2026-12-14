@@ -1,8 +1,8 @@
 // T3.4 — compose one "combo set" photo from the photos of a combo's component
 // dishes with Google's Gemini image model (owner decision 2026-11-25: Gemini
-// `gemini-2.5-flash-image`, PRO only). Plain REST via fetch — no SDK dependency.
+// `gemini-2.5-flash-image`, PRO only; moved to gemini-3.1-flash-lite-image on 2026-12-14 because 2.5 shuts down 2027-03-15). Plain REST via fetch — no SDK dependency.
 
-export const GEMINI_IMAGE_MODEL = 'gemini-2.5-flash-image';
+export const GEMINI_IMAGE_MODEL = 'gemini-3.1-flash-lite-image';
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_IMAGE_MODEL}:generateContent`;
 
 /** Gemini handles a handful of reference images well; more only adds latency. */
@@ -59,7 +59,7 @@ export function buildComboPrompt(names: string[]): string {
   ].join(' ');
 }
 
-async function fetchSourceImage(url: string): Promise<{ data: string; mimeType: string } | null> {
+export async function fetchSourceImage(url: string): Promise<{ data: string; mimeType: string } | null> {
   if (!/^https:\/\//i.test(url)) return null;
   try {
     const res = await fetch(toModelInputUrl(url), {

@@ -139,6 +139,21 @@ export const aiComboImageLimiter = createLimiter({
   windowSeconds: 60 * 60,
 });
 
+// T3.5 — AI promotion banners are paid Gemini calls too; same 20/user/hour cap.
+export const aiPromoBannerLimiter = createLimiter({
+  prefix: 'rl:ai:promo-banner',
+  limit: 20,
+  windowSeconds: 60 * 60,
+});
+
+// T3.6 — AI menu import preview: one Gemini call per try; 10 per user per hour
+// covers a few retries with different photos while capping cost.
+export const aiMenuImportLimiter = createLimiter({
+  prefix: 'rl:ai:menu-import',
+  limit: 10,
+  windowSeconds: 60 * 60,
+});
+
 /** Helper: extract the client IP from the request. Falls back to "unknown". */
 export function getClientIp(request: Request): string {
   const xff = request.headers.get('x-forwarded-for');

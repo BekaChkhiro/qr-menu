@@ -1548,6 +1548,19 @@
       "duplicateError": "Failed to duplicate promotion"
     },
     "drawer": {
+      "aiBanner": {
+        "button": "Create AI banner",
+        "generating": "Creating banner…",
+        "hint": "AI creates a text-free banner from the title, description and type (plus the linked dishes' photos). It can take 10–20 seconds.",
+        "needTitle": "Enter the promotion title first (Georgian) to create an AI banner",
+        "success": "AI banner created — save the promotion to keep it",
+        "error": "Could not create the AI banner. Try again.",
+        "notConfigured": "The AI banner service is not enabled yet",
+        "rateLimited": "Too many requests — try again later",
+        "lockedTitle": "AI banner — PRO",
+        "lockedBody": "Upgrade to PRO to create promotion banners with AI.",
+        "lockedCta": "Upgrade to PRO"
+      },
       "addTitle": "New promotion",
       "addSubtitle": "Fill in the details — dates are optional",
       "editTitle": "Edit promotion",
@@ -2135,6 +2148,77 @@
       "fri": "Fr",
       "sat": "Sa",
       "sun": "Su"
+    }
+  },
+  "menuImport": {
+    "title": "New menu",
+    "chooseSubtitle": "Start from a blank menu or let AI import a sample from your existing menu.",
+    "blank": {
+      "title": "Blank menu",
+      "description": "Name your menu and add categories and dishes yourself."
+    },
+    "ai": {
+      "title": "Import with AI",
+      "description": "Upload menu photos, a PDF or a link — AI builds a short sample in seconds.",
+      "badge": "AI"
+    },
+    "back": "Back",
+    "sourceLabel": "Menu source",
+    "tabs": {
+      "photos": "Photos",
+      "file": "File",
+      "link": "Link"
+    },
+    "photos": {
+      "drop": "Drop menu photos here, or browse",
+      "hint": "Up to 5 photos · JPG, PNG, WEBP, HEIC · 8MB each",
+      "remove": "Remove {name}"
+    },
+    "file": {
+      "drop": "Drop a PDF here, or browse",
+      "hint": "One PDF · up to 15MB"
+    },
+    "link": {
+      "label": "Menu web page",
+      "placeholder": "https://cafelinville.ge/menu",
+      "hint": "A public page that shows your menu."
+    },
+    "sampleNote": "AI imports only a sample — up to 3 categories with 5 dishes each — so you can see how your menu looks right away.",
+    "analyze": "Read the menu",
+    "progress": {
+      "uploading": "Uploading…",
+      "reading": "AI is reading your menu…",
+      "extracting": "Picking categories and dishes…",
+      "almost": "Almost done…",
+      "note": "This usually takes 10–30 seconds."
+    },
+    "previewTitle": "Sample preview",
+    "previewHint": "Fix names and prices before creating. You can add the rest of the menu in the editor.",
+    "menuName": "Menu name",
+    "menuNamePlaceholder": "Café Linville",
+    "categoryName": "Category name",
+    "productName": "Dish name",
+    "price": "Price",
+    "deleteCategory": "Delete category",
+    "deleteProduct": "Delete dish",
+    "productsCount": "{count, plural, one {# dish} other {# dishes}}",
+    "create": "Create menu",
+    "creating": "Creating…",
+    "startOver": "Try another source",
+    "errors": {
+      "unsupportedFile": "This file type is not supported. Use JPG, PNG, WEBP, HEIC photos or one PDF.",
+      "tooManyPhotos": "You can upload up to 5 photos.",
+      "fileTooLarge": "The file is too large. Photos up to 8MB, PDF up to 15MB.",
+      "mixed": "Upload either photos or a single PDF, not both.",
+      "invalidUrl": "Enter a valid web address.",
+      "urlBlocked": "This link can't be used. Enter a public website address.",
+      "pageUnreadable": "We couldn't read this page. Try photos or a PDF of the menu instead.",
+      "nothingFound": "No menu was found. Try clearer photos or another page.",
+      "rateLimited": "Too many AI attempts. Try again in an hour.",
+      "notConfigured": "AI import is not enabled yet. Start with a blank menu.",
+      "planLimit": "Your plan's menu limit is reached. Upgrade to create another menu.",
+      "emptyPreview": "Keep at least one category with a name.",
+      "generic": "Something went wrong. Try again."
     }
   }
 }

@@ -28,6 +28,7 @@ import { ImageUpload } from './image-upload';
 import { LangTabsInline, menuLanguages } from './product-drawer/lang-tabs-inline';
 import { DayWindowsEditor, breakErrorLabelsFrom, defaultDayWindows } from './day-windows-editor';
 import { ComboItemsPicker } from './combo-items-picker';
+import { PromotionAiBannerButton, PROMO_AI_MAX_PRODUCTS } from './promotion-ai-banner-button';
 import { cn } from '@/lib/utils';
 import { createPromotionSchema, type CreatePromotionInput } from '@/lib/validations/promotion';
 import type { Promotion } from '@/types/menu';
@@ -367,6 +368,20 @@ export function PromotionDrawer({
   const comboIdsWatch = form.watch('comboProductIds') || [];
   const comboPriceWatch = form.watch('comboPrice');
   const discountValueWatch = form.watch('discountValue');
+  // T3.5 — dishes whose photos guide the AI banner: the combo's items, or for a
+  // category discount the first dishes of that category that have a photo.
+  const categoryIdWatch = form.watch('categoryId');
+  const applyToWatch = form.watch('applyTo');
+  const aiBannerProductIds = useMemo(() => {
+    if (promoType === 'COMBO') return comboIdsWatch.slice(0, PROMO_AI_MAX_PRODUCTS);
+    if (promoType === 'PERCENTAGE' && applyToWatch === 'CATEGORY' && categoryIdWatch) {
+      return (products ?? [])
+        .filter((p) => p.categoryId === categoryIdWatch && !!p.imageUrl)
+        .slice(0, PROMO_AI_MAX_PRODUCTS)
+        .map((p) => p.id);
+    }
+    return [];
+  }, [promoType, comboIdsWatch, applyToWatch, categoryIdWatch, products]);
   const canSave = (() => {
     if ((titleKaWatch || '').trim().length === 0) return false;
     if (promoType === 'PERCENTAGE') {
@@ -1031,6 +1046,21 @@ export function PromotionDrawer({
                     )}
                   />
                   <p className="mt-1.5 text-[12px] text-text-muted">{t('fields.bannerHint')}</p>
+                  {/* T3.5 — PRO: generate the banner with AI from the unsaved form values. */}
+                  <PromotionAiBannerButton
+                    menuId={menuId}
+                    values={{
+                      titleKa: titleKaWatch || '',
+                      descriptionKa: descKaWatch,
+                      type: promoType,
+                      discountValue: discountValueWatch,
+                      productIds: aiBannerProductIds,
+                    }}
+                    disabled={isLoading || isImageUploading}
+                    onGenerated={(url) =>
+                      form.setValue('imageUrl', url, { shouldDirty: true, shouldValidate: true })
+                    }
+                  />
                 </div>
 
                 {/* T22.20 — appearance controls */}

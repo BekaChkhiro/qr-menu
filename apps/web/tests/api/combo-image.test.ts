@@ -39,7 +39,7 @@ vi.mock('@/lib/rate-limit', () => ({
 import { POST } from '@/app/api/menus/[id]/products/combo-image/route';
 
 const GEMINI_URL =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent';
+  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-image:generateContent';
 
 describe('POST /api/menus/:id/products/combo-image', () => {
   const pro = createMockUser({ plan: 'PRO' });
