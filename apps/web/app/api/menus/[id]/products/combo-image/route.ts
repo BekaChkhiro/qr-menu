@@ -122,7 +122,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       generated = await generateComboImage({
         imageUrls: withPhotos.map((p) => p.imageUrl as string),
         // Gemini follows English dish names more reliably; fall back to KA.
-        names: ordered.map((p) => (p.nameEn ? `${p.nameEn} (${p.nameKa})` : p.nameKa)),
+        names: withPhotos.map((p) => (p.nameEn ? `${p.nameEn} (${p.nameKa})` : p.nameKa)),
+        missingNames: ordered
+          .filter((p) => !p.imageUrl)
+          .map((p) => (p.nameEn ? `${p.nameEn} (${p.nameKa})` : p.nameKa)),
       });
     } catch (err) {
       if (err instanceof ComboImageError) {

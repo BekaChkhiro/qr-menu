@@ -47,16 +47,32 @@ export function toModelInputUrl(url: string): string {
   return url.replace(marker, `${marker}c_limit,w_768,h_768,q_auto:good,f_jpg/`);
 }
 
-export function buildComboPrompt(names: string[]): string {
+export function buildComboPrompt(
+  names: string[],
+  photoCount = names.length,
+  missingNames: string[] = []
+): string {
   const list = names.filter(Boolean).join(', ');
+  const extra = missingNames.filter(Boolean);
   return [
     'Create one professional, appetizing food photograph of a restaurant combo set.',
-    `The set contains exactly these dishes: ${list}.`,
-    'Use the attached photos as the reference for how each dish looks and keep each dish recognisable.',
-    'Arrange all dishes together on one table, served as a single set, with the same consistent soft natural lighting,',
+    photoCount > 0
+      ? `You get ${photoCount} reference photo(s), one per item of the set. The photos are the ground truth: ` +
+        'reproduce every item EXACTLY as it appears in its photo — the same food, the same plate, glass or bowl, the same colours and garnish. ' +
+        'Do not replace, reinterpret or "improve" any item, and do not add items that are not in the photos.'
+      : '',
+    // T3.4 follow-up (2026-12-16): with gemini-3.1-flash-lite-image the names won over the photos
+    // when they disagreed (wine names on food photos → clay jugs). Names are now only a weak hint.
+    list ? `Item names, for context only (if a name and a photo disagree, ALWAYS follow the photo): ${list}.` : '',
+    extra.length
+      ? `These items have no photo; add each one simply and realistically next to the others: ${extra.join(', ')}.`
+      : '',
+    'Arrange all items together on one table, served as a single set, with the same consistent soft natural lighting,',
     'shot from a slight top-down angle, square composition, shallow depth of field.',
     'Do not add any text, labels, logos, watermarks, prices or people.',
-  ].join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export async function fetchSourceImage(url: string): Promise<{ data: string; mimeType: string } | null> {
@@ -99,9 +115,12 @@ interface GeminiResponse {
 export async function generateComboImage({
   imageUrls,
   names,
+  missingNames = [],
 }: {
   imageUrls: string[];
   names: string[];
+  /** Dishes of the set that have no photo — described by name only. */
+  missingNames?: string[];
 }): Promise<GeneratedComboImage> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -121,8 +140,11 @@ export async function generateComboImage({
       {
         role: 'user',
         parts: [
-          { text: buildComboPrompt(names) },
-          ...sources.map((s) => ({ inline_data: { mime_type: s.mimeType, data: s.data } })),
+          { text: buildComboPrompt(names, sources.length, missingNames) },
+          ...sources.flatMap((s, i) => [
+            { text: `Reference photo ${i + 1}:` },
+            { inline_data: { mime_type: s.mimeType, data: s.data } },
+          ]),
         ],
       },
     ],
