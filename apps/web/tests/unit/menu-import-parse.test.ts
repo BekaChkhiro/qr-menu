@@ -10,7 +10,7 @@ import {
   SAMPLE_MAX_PRODUCTS,
   parseMenuSample,
 } from '@/lib/ai/menu-import';
-import { htmlToText } from '@/lib/ai/safe-fetch';
+import { STRUCTURED_DATA_MARKER, extractStructuredText, htmlToText } from '@/lib/ai/safe-fetch';
 
 const product = (i: number, extra: Record<string, unknown> = {}) => ({
   nameKa: `კერძი ${i}`,
@@ -136,5 +136,94 @@ describe('htmlToText', () => {
 
   it('caps the text length', () => {
     expect(htmlToText(`<p>${'a'.repeat(50_000)}</p>`, 1000)).toHaveLength(1000);
+  });
+});
+
+describe('htmlToText structured data (T3.8)', () => {
+  const shell = (scripts: string) =>
+    `<html><head><title>Café</title>${scripts}</head><body><div id="root"></div>` +
+    '<script src="/static/js/main.js"></script></body></html>';
+
+  it('reads a schema.org Menu from JSON-LD', () => {
+    const ld = {
+      '@context': 'https://schema.org',
+      '@type': 'Menu',
+      name: 'Café Linville menu',
+      hasMenuSection: [
+        {
+          '@type': 'MenuSection',
+          name: 'ცხელი კერძები',
+          hasMenuItem: [
+            {
+              '@type': 'MenuItem',
+              name: 'ხაჭაპური აჭარული',
+              description: 'ყველი, კვერცხი, კარაქი',
+              offers: { '@type': 'Offer', price: '18.50', priceCurrency: 'GEL' },
+            },
+            { '@type': 'MenuItem', name: 'ხინკალი', offers: { price: 1.2, priceCurrency: 'GEL' } },
+          ],
+        },
+      ],
+    };
+    const text = htmlToText(shell(`<script type="application/ld+json">${JSON.stringify(ld)}</script>`));
+    expect(text.startsWith('Café\n')).toBe(true);
+    const structured = text.split(`${STRUCTURED_DATA_MARKER}\n`)[1];
+    expect(structured).toBeDefined();
+    expect(structured).toContain('ცხელი კერძები');
+    expect(structured).toContain('ხაჭაპური აჭარული — ყველი, კვერცხი, კარაქი');
+    expect(structured).toContain('18.50 GEL');
+    expect(structured).toContain('ხინკალი');
+    expect(structured).toContain('1.2 GEL');
+    // URLs (@context) are not copied.
+    expect(structured).not.toContain('schema.org');
+    expect(text.length).toBeGreaterThan(20);
+  });
+
+  it('reads a menu from __NEXT_DATA__', () => {
+    const next = {
+      props: {
+        pageProps: {
+          venue: { id: 'clx9a8b7c6d5e4f3g2h1i0jkl', slug: 'cafe-linville' },
+          categories: [
+            {
+              id: 'c1',
+              title: 'სასმელები',
+              items: [
+                { id: 'i1', name: 'თარხუნის ლიმონათი', price: 6, image: 'https://cdn.example.com/a.jpg' },
+                { id: 'i2', name: 'ჩურჩხელა', price: '4.00' },
+              ],
+            },
+          ],
+        },
+      },
+      buildId: 'a1b2c3d4e5f6g7h8i9j0k1l2m3',
+      page: '/menu',
+    };
+    const text = htmlToText(
+      shell(`<script id="__NEXT_DATA__" type="application/json">${JSON.stringify(next)}</script>`)
+    );
+    const structured = text.split(`${STRUCTURED_DATA_MARKER}\n`)[1];
+    expect(structured).toContain('სასმელები');
+    expect(structured).toContain('თარხუნის ლიმონათი — 6');
+    expect(structured).toContain('ჩურჩხელა — 4.00');
+    expect(structured).not.toContain('cdn.example.com');
+    expect(structured).not.toContain('a1b2c3d4');
+  });
+
+  it('a plain SPA shell with no data stays unreadable (short text, no marker)', () => {
+    const text = htmlToText(
+      shell('<script>window.dataLayer=[];function gtag(){dataLayer.push(arguments)}</script>')
+    );
+    expect(text).toBe('Café');
+    expect(text).not.toContain(STRUCTURED_DATA_MARKER);
+    expect(text.length).toBeLessThan(20);
+  });
+
+  it('ignores invalid JSON and caps the structured text', () => {
+    expect(extractStructuredText('<script type="application/ld+json">{not json</script>')).toBe('');
+    const many = Array.from({ length: 3000 }, (_, i) => ({ name: `კერძი ნომერი ${i}`, price: i }));
+    const out = extractStructuredText(`<script type="application/json">${JSON.stringify(many)}</script>`, 2000);
+    expect(out.length).toBeLessThanOrEqual(2000);
+    expect(out).toContain('კერძი ნომერი 0 — 0');
   });
 });

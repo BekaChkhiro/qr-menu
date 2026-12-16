@@ -211,7 +211,7 @@ export function buildMenuImportPrompt(source: 'files' | 'page'): string {
   return [
     source === 'files'
       ? 'The attached photos or PDF show a restaurant or café menu.'
-      : 'The text below was taken from a restaurant or café menu web page.',
+      : 'The text below was taken from a restaurant or café menu web page. Lines after "--- STRUCTURED DATA ---" were recovered from the page\'s embedded data (one item per line: name — description — price); use them when the visible text has no menu.',
     `Extract a SHORT SAMPLE of the menu, not the whole menu: choose the ${SAMPLE_MAX_CATEGORIES} most representative categories`,
     `and up to ${SAMPLE_MAX_PRODUCTS} products in each.`,
     'Keep the original dish and category names exactly as written. If the menu is in Georgian, put the names in nameKa.',
@@ -264,6 +264,7 @@ export async function extractMenuSample({
       if (err instanceof SafeFetchError) throw new MenuImportError(err.code, err.message);
       throw err;
     }
+    // Visible text and structured data (appended only when ≥20 chars) are both empty-ish.
     if (text.length < 20) {
       throw new MenuImportError('PAGE_UNREADABLE', 'The page has no readable text');
     }

@@ -252,22 +252,150 @@ const ENTITIES: Record<string, string> = {
   hellip: '…',
 };
 
-/** Reduce HTML to readable text: drop scripts/styles/markup, keep line breaks. */
-export function htmlToText(html: string, maxChars = PAGE_TEXT_MAX_CHARS): string {
-  const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim();
-  const text = html
-    .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/<(script|style|noscript|svg|template|iframe|head)\b[\s\S]*?<\/\1\s*>/gi, ' ')
-    .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article|\/td|\/th|\/dt|\/dd)\b[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, ' ')
+function decodeEntities(text: string): string {
+  return text
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => safeCodePoint(parseInt(hex, 16)))
     .replace(/&#(\d+);/g, (_, dec) => safeCodePoint(Number(dec)))
-    .replace(/&([a-z]+);/gi, (m, name) => ENTITIES[name.toLowerCase()] ?? m)
+    .replace(/&([a-z]+);/gi, (m, name) => ENTITIES[name.toLowerCase()] ?? m);
+}
+
+/** Marker between the visible page text and text recovered from inline JSON. */
+export const STRUCTURED_DATA_MARKER = '--- STRUCTURED DATA ---';
+export const STRUCTURED_TEXT_MAX_CHARS = 20_000;
+
+/**
+ * Reduce HTML to readable text: drop scripts/styles/markup, keep line breaks.
+ * T3.8 — JS-rendered sites ship their menu in JSON-LD or framework data
+ * (`__NEXT_DATA__` etc.) rather than in markup; that text is recovered by
+ * extractStructuredText() and appended after STRUCTURED_DATA_MARKER.
+ */
+export function htmlToText(html: string, maxChars = PAGE_TEXT_MAX_CHARS): string {
+  const title = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]?.trim();
+  const text = decodeEntities(
+    html
+      .replace(/<!--[\s\S]*?-->/g, ' ')
+      .replace(/<(script|style|noscript|svg|template|iframe|head)\b[\s\S]*?<\/\1\s*>/gi, ' ')
+      .replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6]|\/section|\/article|\/td|\/th|\/dt|\/dd)\b[^>]*>/gi, '\n')
+      .replace(/<[^>]+>/g, ' ')
+  )
     .replace(/[ \t\f\v\r]+/g, ' ')
     .replace(/ *\n[\s]*/g, '\n')
     .trim();
-  const full = title ? `${title}\n${text}` : text;
-  return full.slice(0, maxChars);
+  const full = (title && text ? `${title}\n${text}` : title || text).slice(0, maxChars);
+  const structured = extractStructuredText(html);
+  return structured ? `${full}\n\n${STRUCTURED_DATA_MARKER}\n${structured}` : full;
+}
+
+// ── Structured data (JSON-LD, __NEXT_DATA__, other inline JSON) ─────────────
+
+const NAME_KEY = /^(name|title|label|heading|item_?name|product_?name|dish_?name)([_-]?[a-z]{2})?$/i;
+const DESCRIPTION_KEY = /^(description|desc|subtitle|ingredients)([_-]?[a-z]{2})?$/i;
+const PRICE_KEY = /^(price|prices|amount|cost|base_?price|sale_?price|price_?value|low_?price|high_?price)$/i;
+const CURRENCY_KEY = /^(price_?currency|currency|currency_?code)$/i;
+const MAX_WALK_DEPTH = 14;
+const MAX_JSON_SCRIPT_BYTES = 2 * 1024 * 1024;
+
+function looksLikeText(value: string): boolean {
+  const v = value.trim();
+  if (v.length < 2 || v.length > 400) return false;
+  if (/^(https?:|\/|data:|#|www\.)/i.test(v)) return false;
+  // ids, hashes, slugs-without-spaces with digits mixed in
+  if (!/\s/.test(v) && v.length > 24) return false;
+  return /\p{L}/u.test(v);
+}
+
+function priceText(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  if (typeof value === 'string' && /^\s*\d{1,6}([.,]\d{1,2})?\s*\S{0,4}\s*$/.test(value)) return value.trim();
+  return null;
+}
+
+/** JSON values embedded in <script> tags that may carry page content. */
+function inlineJsonBlobs(html: string): unknown[] {
+  const blobs: unknown[] = [];
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    const attrs = m[1].toLowerCase();
+    const body = m[2].trim();
+    if (!body || body.length > MAX_JSON_SCRIPT_BYTES) continue;
+    const typeMatch = attrs.match(/type\s*=\s*["']?([^"'\s>]+)/);
+    const type = typeMatch?.[1] ?? '';
+    let candidate: string | null = null;
+    if (type === 'application/ld+json' || type === 'application/json' || /id\s*=\s*["']?__next_data__/.test(attrs)) {
+      candidate = body;
+    } else if (!type || type === 'text/javascript' || type === 'module') {
+      if (body.startsWith('{') || body.startsWith('[')) candidate = body;
+      else {
+        // window.__INITIAL_STATE__ = {...};
+        const assign = body.match(/^(?:window|self|globalThis)\.[\w$]+\s*=\s*(\{[\s\S]*\}|\[[\s\S]*\])\s*;?$/);
+        if (assign && assign[1].length > 200) candidate = assign[1];
+      }
+    }
+    if (!candidate) continue;
+    try {
+      blobs.push(JSON.parse(candidate.replace(/^<!--|-->$/g, '')));
+    } catch {
+      // not JSON — ignore
+    }
+  }
+  return blobs;
+}
+
+/**
+ * Flatten name/description/price-like values from inline JSON into one line
+ * per object ("Khachapuri — cheese bread — 15 GEL"). Bounded by depth and
+ * maxChars; returns '' when nothing useful (< 20 chars) was found.
+ */
+export function extractStructuredText(html: string, maxChars = STRUCTURED_TEXT_MAX_CHARS): string {
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  let total = 0;
+
+  const push = (line: string) => {
+    const clean = decodeEntities(line).replace(/\s+/g, ' ').trim();
+    if (!clean || seen.has(clean) || total >= maxChars) return;
+    seen.add(clean);
+    lines.push(clean);
+    total += clean.length + 1;
+  };
+
+  const walk = (node: unknown, depth: number) => {
+    if (total >= maxChars || depth > MAX_WALK_DEPTH || node === null || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) walk(item, depth + 1);
+      return;
+    }
+    const obj = node as Record<string, unknown>;
+    const names: string[] = [];
+    const descriptions: string[] = [];
+    const prices: string[] = [];
+    let currency = '';
+    for (const [key, value] of Object.entries(obj)) {
+      if (typeof value === 'string') {
+        if (NAME_KEY.test(key) && looksLikeText(value)) names.push(value);
+        else if (DESCRIPTION_KEY.test(key) && looksLikeText(value)) descriptions.push(value);
+        else if (CURRENCY_KEY.test(key) && value.length <= 4) currency = value;
+      }
+      if (PRICE_KEY.test(key)) {
+        const p = priceText(value);
+        if (p) prices.push(p);
+      }
+    }
+    const parts = [names.join(' / '), descriptions.join(' / '), prices.length ? `${prices.join(' / ')}${currency ? ` ${currency}` : ''}` : '']
+      .filter(Boolean);
+    if (parts.length) push(parts.join(' — '));
+    for (const value of Object.values(obj)) {
+      if (value !== null && typeof value === 'object') walk(value, depth + 1);
+    }
+  };
+
+  for (const blob of inlineJsonBlobs(html)) {
+    walk(blob, 0);
+    if (total >= maxChars) break;
+  }
+  const out = lines.join('\n').slice(0, maxChars);
+  return out.length < 20 ? '' : out;
 }
 
 function safeCodePoint(n: number): string {

@@ -23,7 +23,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Segmented, SegmentedItem } from '@/components/ui/segmented';
-import { api, ApiError } from '@/lib/api/client';
+import { importErrorKey, requestImport, type ImportFailure } from '@/lib/ai/import-request';
 import { queryKeys } from '@/lib/query/query-keys';
 import { cn } from '@/lib/utils';
 
@@ -116,16 +116,14 @@ function parsePrice(value: string): number | null {
   return value.trim() === '' || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 100) / 100;
 }
 
-const ERROR_KEYS: Record<string, string> = {
-  INVALID_FILE_TYPE: 'unsupportedFile',
-  FILE_TOO_LARGE: 'fileTooLarge',
-  IMPORT_URL_BLOCKED: 'urlBlocked',
-  IMPORT_PAGE_UNREADABLE: 'pageUnreadable',
-  IMPORT_NOTHING_FOUND: 'nothingFound',
-  RATE_LIMITED: 'rateLimited',
-  AI_NOT_CONFIGURED: 'notConfigured',
-  PLAN_LIMIT_REACHED: 'planLimit',
-};
+/** Log the real cause; the UI shows only the mapped message. */
+function logFailure(step: 'preview' | 'create', failure: ImportFailure) {
+  console.error(`[menu-import] ${step} failed`, {
+    status: failure.status,
+    code: failure.code,
+    error: failure.error,
+  });
+}
 
 export function MenuAiImport() {
   const t = useTranslations('admin.menuImport');
@@ -138,6 +136,7 @@ export function MenuAiImport() {
   const [url, setUrl] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [creating, setCreating] = useState(false);
 
@@ -152,8 +151,7 @@ export function MenuAiImport() {
     return () => window.clearInterval(id);
   }, [analyzing]);
 
-  const errorText = (code: string | null | undefined) =>
-    t(`errors.${(code && ERROR_KEYS[code]) || 'generic'}`);
+  const failureText = (failure: ImportFailure) => t(`errors.${importErrorKey(failure)}`);
 
   const addFiles = (list: FileList | File[]) => {
     const files = Array.from(list);
@@ -182,34 +180,48 @@ export function MenuAiImport() {
   const analyze = async () => {
     if (!canAnalyze) return;
     setError(null);
+    setRetrying(false);
     setAnalyzing(true);
     try {
-      let res: Response;
+      let init: RequestInit;
       if (source === 'link') {
-        res = await fetch('/api/menus/import/preview', {
+        init = {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ url: url.trim() }),
-        });
+        };
       } else {
         const form = new FormData();
         const files = source === 'file' && pdf ? [pdf] : await Promise.all(photos.map(shrinkImage));
         files.forEach((f) => form.append('files', f, f.name));
-        res = await fetch('/api/menus/import/preview', { method: 'POST', body: form });
+        init = { method: 'POST', body: form };
       }
-      const json = await res.json().catch(() => null);
-      if (!res.ok || !json?.success) {
-        const code: string | undefined = json?.error?.code;
-        setError(code === 'VALIDATION_ERROR' && source === 'link' ? t('errors.invalidUrl') : errorText(code));
+      // One automatic retry on a dropped connection or a 5xx (T3.8).
+      const result = await requestImport<MenuSample>('/api/menus/import/preview', init, {
+        onRetry: (failure) => {
+          logFailure('preview', failure);
+          setRetrying(true);
+        },
+      });
+      if (!result.ok) {
+        logFailure('preview', result.failure);
+        setError(
+          result.failure.code === 'VALIDATION_ERROR' && source === 'link'
+            ? t('errors.invalidUrl')
+            : failureText(result.failure)
+        );
         return;
       }
-      const sample = json.data as MenuSample;
+      const sample = result.data;
       setMenuName(sample.menuName ?? '');
       setDraft(toDraft(sample));
-    } catch {
+    } catch (error) {
+      // shrinkImage or FormData failed before any request was made.
+      logFailure('preview', { status: null, code: null, error });
       setError(t('errors.generic'));
     } finally {
       setAnalyzing(false);
+      setRetrying(false);
     }
   };
 
@@ -247,15 +259,26 @@ export function MenuAiImport() {
     if (categories.length === 0) return setError(t('errors.emptyPreview'));
     setError(null);
     setCreating(true);
-    try {
-      const name = menuName.trim() || categories[0].nameKa;
-      const { id } = await api.post<{ id: string }>('/menus/import/create', { name, categories });
-      queryClient.invalidateQueries({ queryKey: queryKeys.menus.all });
-      router.push(`/admin/menus/${id}`);
-    } catch (err) {
-      setError(errorText(err instanceof ApiError ? err.code : null));
+    const name = menuName.trim() || categories[0].nameKa;
+    // No automatic retry here: creating is not idempotent (a retry after a
+    // lost response could create the menu twice).
+    const result = await requestImport<{ id: string }>(
+      '/api/menus/import/create',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, categories }),
+      },
+      { retries: 0 }
+    );
+    if (!result.ok) {
+      logFailure('create', result.failure);
+      setError(failureText(result.failure));
       setCreating(false);
+      return;
     }
+    queryClient.invalidateQueries({ queryKey: queryKeys.menus.all });
+    router.push(`/admin/menus/${result.data.id}`);
   };
 
   const resetSource = () => {
@@ -485,7 +508,7 @@ export function MenuAiImport() {
         <div data-testid="menu-ai-import-progress" className="mt-4" role="status" aria-live="polite">
           <div className="flex items-center gap-2 text-[13px] font-medium text-text-default">
             <Loader2 size={14} strokeWidth={1.5} aria-hidden="true" className="animate-spin text-accent" />
-            {t(`progress.${stage}`)}
+            {retrying ? t('progress.retrying') : t(`progress.${stage}`)}
           </div>
           <div className="mt-2 h-1 overflow-hidden rounded-full bg-chip">
             <div

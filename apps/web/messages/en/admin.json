@@ -2190,7 +2190,8 @@
       "reading": "AI is reading your menu…",
       "extracting": "Picking categories and dishes…",
       "almost": "Almost done…",
-      "note": "This usually takes 10–30 seconds."
+      "note": "This usually takes 10–30 seconds.",
+      "retrying": "Something went wrong — retrying…"
     },
     "previewTitle": "Sample preview",
     "previewHint": "Fix names and prices before creating. You can add the rest of the menu in the editor.",
@@ -2218,7 +2219,11 @@
       "notConfigured": "AI import is not enabled yet. Start with a blank menu.",
       "planLimit": "Your plan's menu limit is reached. Upgrade to create another menu.",
       "emptyPreview": "Keep at least one category with a name.",
-      "generic": "Something went wrong. Try again."
+      "generic": "Something went wrong. Try again.",
+      "aiBusy": "The AI is busy right now. Try again in a moment.",
+      "timeout": "Reading took too long. Try fewer or smaller photos.",
+      "payloadTooLarge": "The files are too large together. Upload fewer or smaller photos.",
+      "offline": "Connection lost. Check your internet and try again."
     }
   }
 }
