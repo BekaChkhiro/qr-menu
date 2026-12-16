@@ -37,6 +37,7 @@ vi.mock('@/lib/rate-limit', () => ({
 }));
 
 import { POST } from '@/app/api/menus/[id]/promotions/banner-image/route';
+import { buildPromoBannerPrompt } from '@/lib/ai/promo-banner';
 
 const GEMINI_URL =
   'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite-image:generateContent';
@@ -198,7 +199,9 @@ describe('POST /api/menus/:id/promotions/banner-image', () => {
     expect(parts[0].text).toContain('საღამოს ფასდაკლება');
     expect(parts[0].text).toContain('20% off');
     expect(parts[0].text).toContain('ABSOLUTELY NO text');
-    expect(parts[0].text).toContain('negative space');
+    expect(parts[0].text).toContain('ONE single continuous photograph');
+    expect(parts[0].text).toContain('No split screen');
+    expect(parts[0].text).not.toContain('negative space on the other side');
     // Default black primary is ignored; the accent colour is used.
     expect(parts[0].text).toContain('#B8633D');
 
@@ -228,5 +231,54 @@ describe('POST /api/menus/:id/promotions/banner-image', () => {
     expect(parts[0].text).toContain('თარხუნის ლიმონათი');
     // Only p1 has a photo.
     expect(parts.filter((p: { inline_data?: unknown }) => p.inline_data)).toHaveLength(1);
+  });
+});
+
+describe('buildPromoBannerPrompt (T3.7)', () => {
+  const wine = {
+    title: 'შაბათ-კვირას ღვინო -15%',
+    description: 'ქართული ღვინოები შაბათსა და კვირას',
+    type: 'PERCENTAGE' as const,
+    discountValue: 15,
+  };
+
+  it('makes the promotion subject the hero and asks the model to identify it', () => {
+    const prompt = buildPromoBannerPrompt(wine, 0);
+    expect(prompt).toContain('შაბათ-კვირას ღვინო -15% — ქართული ღვინოები შაბათსა და კვირას');
+    expect(prompt).toContain('work out what product or category the title and description are about');
+    expect(prompt).toContain('prominent hero');
+    expect(prompt).toContain('wine promotion shows wine bottles');
+    expect(prompt).not.toContain('Choose food and drinks that fit');
+  });
+
+  it('asks for one continuous scene with no split, collage or second background', () => {
+    const prompt = buildPromoBannerPrompt(wine, 0);
+    expect(prompt).toContain('ONE single continuous photograph');
+    expect(prompt).toContain('same table surface and the same background run across the entire frame');
+    expect(prompt).toContain('off-centre');
+    expect(prompt).toMatch(/No split screen, no collage/);
+    expect(prompt).toContain('no second or different background');
+    expect(prompt).toContain('no hard vertical or horizontal edges');
+    expect(prompt).not.toContain('on one side of the frame and leave');
+  });
+
+  it('keeps 16:9, the no-text/no-people rule and the brand colour hint', () => {
+    const prompt = buildPromoBannerPrompt({ ...wine, brandColor: '#B8633D' }, 0);
+    expect(prompt).toContain('16:9');
+    expect(prompt).toContain('ABSOLUTELY NO text, letters, words, numbers');
+    expect(prompt).toContain('logos');
+    expect(prompt).toContain('people');
+    expect(prompt).toContain('#B8633D');
+  });
+
+  it('uses the Georgian café spread only as a last resort when nothing is linked', () => {
+    expect(buildPromoBannerPrompt(wine, 0)).toContain('Only if the title and description name no product at all');
+    const withDishes = buildPromoBannerPrompt(
+      { title: 'კომბო', type: 'COMBO', dishNames: ['Adjarian khachapuri'] },
+      1
+    );
+    expect(withDishes).not.toContain('Georgian café');
+    expect(withDishes).toContain('attached photos as the reference');
+    expect(withDishes).toContain('Adjarian khachapuri');
   });
 });

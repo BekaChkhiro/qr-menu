@@ -61,16 +61,27 @@ export function buildPromoBannerPrompt(input: PromoBannerInput, referenceCount: 
 
   return [
     'Create one appetizing, professional restaurant promotion banner photograph, wide 16:9 landscape composition.',
-    `The promotion is ${kind}. Its theme (the title may be in Georgian — use it only to understand the mood and food, never write it): "${theme}".`,
+    `The promotion is ${kind}. Its title and description (they may be in Georgian — read them only to understand the offer, never write them): "${theme}".`,
+    // T3.7 — the promotion's own product is the hero, not generic café food.
+    'Step 1: work out what product or category the title and description are about — for example wine, cocktails, beer, coffee, desserts, breakfast or a specific dish. ' +
+      'Step 2: make THAT product the clear, prominent hero of the photo (e.g. a wine promotion shows wine bottles and filled wine glasses; a cocktail promotion shows cocktails). ' +
+      'Do not replace it with unrelated dishes.',
     referenceCount > 0
       ? 'Use the attached photos as the reference for how the dishes look and keep each dish recognisable.'
-      : 'Choose food and drinks that fit the theme of a Georgian café.',
-    'Place the food on one side of the frame and leave calm, uncluttered negative space on the other side so a title can be overlaid later.',
+      : '',
+    dishes.length === 0 && referenceCount === 0
+      ? 'Only if the title and description name no product at all, show a tasteful spread that fits a Georgian café.'
+      : '',
+    // T3.7 — one continuous scene; production showed a hard seam between a food half and an empty wall half.
+    'Compose ONE single continuous photograph taken with one camera: the same table surface and the same background run across the entire frame. ' +
+      'Place the hero subject off-centre (towards the left or right third); the rest of the frame is a soft, out-of-focus continuation of the same scene (same table, same backdrop, gentle bokeh), leaving calm space for a title overlaid later.',
+    'No split screen, no collage, no diptych, no panels, no second or different background, no hard vertical or horizontal edges or seams dividing the image.',
     input.brandColor
       ? `Use the brand colour ${input.brandColor} subtly in the props, tableware or background.`
       : '',
-    'Soft natural lighting, shallow depth of field, rich but realistic colours, high-end food advertising style.',
-    'ABSOLUTELY NO text, letters, words, numbers, prices, percent signs, logos, signs, labels, watermarks or people anywhere in the image.',
+    'Soft natural lighting, shallow depth of field, rich but realistic colours, high-end food and drink advertising style.',
+    'ABSOLUTELY NO text, letters, words, numbers, prices, percent signs, logos, brand names, printed or etched writing on glasses, bottles or plates, signs, labels or watermarks anywhere in the image. ' +
+      'Bottles and cans have completely blank, unprinted labels (or no label). NO people at all — not even blurred figures in the background; the room behind is empty.',
   ]
     .filter(Boolean)
     .join(' ');
