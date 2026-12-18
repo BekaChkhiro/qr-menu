@@ -440,6 +440,7 @@ model Menu {
   views        MenuView[]
   activityLogs ActivityLog[]
   tables       TableSession[]
+  aiImages     AiImage[]
 
   // Timestamps
   createdAt   DateTime     @default(now())
@@ -736,6 +737,26 @@ model Promotion {
 // ============================================================================
 // ANALYTICS MODEL
 // ============================================================================
+
+// Every successful generation is retained, including unsaved drawer drafts.
+model AiImage {
+  id        String   @id @default(cuid())
+  menuId    String
+  kind      String   // COMBO or BANNER; validated at the API boundary
+  prompt    String   @db.Text
+  url       String
+  publicId  String
+  parentId  String?
+  createdAt DateTime @default(now())
+
+  menu      Menu      @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  parent    AiImage?  @relation("AiImageVersions", fields: [parentId], references: [id], onDelete: SetNull)
+  versions  AiImage[] @relation("AiImageVersions")
+
+  @@index([menuId, kind, createdAt, id])
+  @@index([parentId])
+  @@map("ai_images")
+}
 
 model MenuView {
   id          String   @id @default(cuid())

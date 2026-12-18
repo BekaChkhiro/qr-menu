@@ -5,6 +5,7 @@
 // editable here, then "მენიუს შექმნა" creates a DRAFT menu and opens the editor.
 
 import { useEffect, useRef, useState } from 'react';
+import { Textarea } from '@/components/ui/textarea';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
@@ -127,6 +128,9 @@ function logFailure(step: 'preview' | 'create', failure: ImportFailure) {
 
 export function MenuAiImport() {
   const t = useTranslations('admin.menuImport');
+  const studio = useTranslations('admin.aiStudio');
+  const [instruction, setInstruction] = useState('');
+  const [lastInstruction, setLastInstruction] = useState('');
   const router = useRouter();
   const queryClient = useQueryClient();
 
@@ -188,10 +192,11 @@ export function MenuAiImport() {
         init = {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ url: url.trim() }),
+          body: JSON.stringify({ url: url.trim(), instruction }),
         };
       } else {
         const form = new FormData();
+        form.append('instruction', instruction);
         const files = source === 'file' && pdf ? [pdf] : await Promise.all(photos.map(shrinkImage));
         files.forEach((f) => form.append('files', f, f.name));
         init = { method: 'POST', body: form };
@@ -215,6 +220,7 @@ export function MenuAiImport() {
       const sample = result.data;
       setMenuName(sample.menuName ?? '');
       setDraft(toDraft(sample));
+      setLastInstruction(instruction);
     } catch (error) {
       // shrinkImage or FormData failed before any request was made.
       logFailure('preview', { status: null, code: null, error });
@@ -286,6 +292,24 @@ export function MenuAiImport() {
     setError(null);
   };
 
+  const instructionInput = (
+    <div className="mt-4 space-y-2 rounded-lg border border-border p-3">
+      <label htmlFor="menu-ai-instruction" className="block text-[12px] font-medium">
+        {studio('instructionLabel')}
+      </label>
+      <Textarea
+        id="menu-ai-instruction"
+        data-testid="menu-ai-import-instruction"
+        value={instruction}
+        onChange={(e) => setInstruction(e.target.value)}
+        maxLength={2000}
+        showCount
+        disabled={analyzing || creating}
+        placeholder={studio('importPlaceholder')}
+      />
+    </div>
+  );
+
   // ── Preview ──────────────────────────────────────────────────────────────
   if (draft) {
     return (
@@ -296,12 +320,20 @@ export function MenuAiImport() {
               <h2 className="text-[15px] font-semibold text-text-default">{t('previewTitle')}</h2>
               <p className="mt-1 text-[12.5px] leading-[1.5] text-text-muted">{t('previewHint')}</p>
             </div>
-            <Button variant="ghost" size="sm" leadingIcon={RotateCcw} onClick={resetSource}>
+            <Button
+              variant="ghost"
+              size="sm"
+              leadingIcon={RotateCcw}
+              onClick={resetSource}
+              disabled={analyzing || creating}
+            >
               {t('startOver')}
             </Button>
           </div>
           <label className="mt-4 block">
-            <span className="mb-1.5 block text-[12px] font-medium text-text-default">{t('menuName')}</span>
+            <span className="mb-1.5 block text-[12px] font-medium text-text-default">
+              {t('menuName')}
+            </span>
             <Input
               data-testid="menu-ai-import-name"
               value={menuName}
@@ -311,6 +343,23 @@ export function MenuAiImport() {
             />
           </label>
         </div>
+
+        {lastInstruction && (
+          <p className="ml-6 whitespace-pre-wrap rounded-lg bg-accent-soft p-3 text-[12px]">
+            {lastInstruction}
+          </p>
+        )}
+        {instructionInput}
+        <Button
+          type="button"
+          variant="secondary"
+          leadingIcon={Sparkles}
+          loading={analyzing}
+          disabled={!canAnalyze || creating}
+          onClick={analyze}
+        >
+          {studio('refineImport')}
+        </Button>
 
         {draft.map((cat) => (
           <section
@@ -366,7 +415,9 @@ export function MenuAiImport() {
                     suffix="₾"
                     className="w-[104px] shrink-0"
                     onChange={(e) =>
-                      updateProduct(cat.key, p.key, { price: e.target.value.replace(/[^\d.,]/g, '') })
+                      updateProduct(cat.key, p.key, {
+                        price: e.target.value.replace(/[^\d.,]/g, ''),
+                      })
                     }
                   />
                   <Button
@@ -377,7 +428,9 @@ export function MenuAiImport() {
                     aria-label={t('deleteProduct')}
                     data-testid="menu-ai-import-product-delete"
                     onClick={() =>
-                      updateCategory(cat.key, { products: cat.products.filter((x) => x.key !== p.key) })
+                      updateCategory(cat.key, {
+                        products: cat.products.filter((x) => x.key !== p.key),
+                      })
                     }
                   />
                 </li>
@@ -393,7 +446,7 @@ export function MenuAiImport() {
             size="lg"
             data-testid="menu-ai-import-create"
             loading={creating}
-            disabled={creating || draft.length === 0}
+            disabled={creating || analyzing || draft.length === 0}
             onClick={create}
           >
             {creating ? t('creating') : t('create')}
@@ -445,7 +498,9 @@ export function MenuAiImport() {
       <div className="mt-4">
         {source === 'link' ? (
           <label className="block">
-            <span className="mb-1.5 block text-[12px] font-medium text-text-default">{t('link.label')}</span>
+            <span className="mb-1.5 block text-[12px] font-medium text-text-default">
+              {t('link.label')}
+            </span>
             <Input
               data-testid="menu-ai-import-url"
               type="url"
@@ -497,17 +552,33 @@ export function MenuAiImport() {
         )}
       </div>
 
+      {instructionInput}
       <p className="mt-4 flex items-start gap-2 rounded-[8px] bg-accent-soft px-3 py-2.5 text-[12px] leading-[1.5] text-text-muted">
-        <Sparkles size={14} strokeWidth={1.5} aria-hidden="true" className="mt-0.5 shrink-0 text-accent" />
+        <Sparkles
+          size={14}
+          strokeWidth={1.5}
+          aria-hidden="true"
+          className="mt-0.5 shrink-0 text-accent"
+        />
         {t('sampleNote')}
       </p>
 
       {error && <ErrorNote text={error} />}
 
       {analyzing ? (
-        <div data-testid="menu-ai-import-progress" className="mt-4" role="status" aria-live="polite">
+        <div
+          data-testid="menu-ai-import-progress"
+          className="mt-4"
+          role="status"
+          aria-live="polite"
+        >
           <div className="flex items-center gap-2 text-[13px] font-medium text-text-default">
-            <Loader2 size={14} strokeWidth={1.5} aria-hidden="true" className="animate-spin text-accent" />
+            <Loader2
+              size={14}
+              strokeWidth={1.5}
+              aria-hidden="true"
+              className="animate-spin text-accent"
+            />
             {retrying ? t('progress.retrying') : t(`progress.${stage}`)}
           </div>
           <div className="mt-2 h-1 overflow-hidden rounded-full bg-chip">

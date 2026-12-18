@@ -27,7 +27,13 @@ export const IMPORT_MAX_PDF_BYTES = 15 * 1024 * 1024;
  * bytes of all files together must stay under ~14MB.
  */
 export const IMPORT_MAX_INLINE_BYTES = 14 * 1024 * 1024;
-export const IMPORT_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
+export const IMPORT_IMAGE_TYPES = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+];
 export const IMPORT_PDF_TYPE = 'application/pdf';
 
 export type MenuImportErrorCode =
@@ -149,7 +155,9 @@ export function parseMenuSample(raw: unknown): MenuSample {
     }
     const nameKa = c.data.nameKa ?? c.data.nameEn ?? c.data.nameRu;
     if (!nameKa || products.length === 0) continue;
-    categories.push(stripUndefined({ nameKa, nameEn: c.data.nameEn, nameRu: c.data.nameRu, products }));
+    categories.push(
+      stripUndefined({ nameKa, nameEn: c.data.nameEn, nameRu: c.data.nameRu, products })
+    );
   }
 
   if (categories.length === 0) {
@@ -242,9 +250,11 @@ export interface MenuImportFile {
 export async function extractMenuSample({
   files,
   url,
+  instruction = '',
 }: {
   files?: MenuImportFile[];
   url?: string;
+  instruction?: string;
 }): Promise<MenuSample> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) throw new MenuImportError('NOT_CONFIGURED', 'GEMINI_API_KEY is not set');
@@ -253,7 +263,9 @@ export async function extractMenuSample({
   if (files && files.length > 0) {
     parts = [
       { text: buildMenuImportPrompt('files') },
-      ...files.map((f) => ({ inline_data: { mime_type: f.mimeType, data: f.data.toString('base64') } })),
+      ...files.map((f) => ({
+        inline_data: { mime_type: f.mimeType, data: f.data.toString('base64') },
+      })),
     ];
   } else if (url) {
     let text: string;
@@ -272,6 +284,11 @@ export async function extractMenuSample({
   } else {
     throw new MenuImportError('NOTHING_FOUND', 'Nothing to import');
   }
+
+  if (instruction)
+    parts.push({
+      text: `Owner instructions for this extraction (keep the output schema, sample limits and source facts): ${instruction}`,
+    });
 
   const signal = AbortSignal.timeout(GEMINI_TIMEOUT_MS);
   const call = (withThinking: boolean) =>
@@ -296,7 +313,10 @@ export async function extractMenuSample({
     if (res.status === 400) {
       // If the model rejects the thinking setting, retry once without it
       // rather than failing the owner's import.
-      const detail = await res.clone().text().catch(() => '');
+      const detail = await res
+        .clone()
+        .text()
+        .catch(() => '');
       if (/thinking/i.test(detail)) {
         console.warn('[menu-import] thinkingConfig rejected, retrying without it');
         res = await call(false);
@@ -310,7 +330,10 @@ export async function extractMenuSample({
   }
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    throw new MenuImportError('UPSTREAM_FAILED', `Gemini responded ${res.status}: ${detail.slice(0, 300)}`);
+    throw new MenuImportError(
+      'UPSTREAM_FAILED',
+      `Gemini responded ${res.status}: ${detail.slice(0, 300)}`
+    );
   }
 
   const json = (await res.json().catch(() => ({}))) as GeminiResponse;

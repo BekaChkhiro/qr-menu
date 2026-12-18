@@ -2225,5 +2225,33 @@
       "payloadTooLarge": "The files are too large together. Upload fewer or smaller photos.",
       "offline": "Connection lost. Check your internet and try again."
     }
+  },
+  "aiStudio": {
+    "title": "AI photo assistant",
+    "newImage": "New image",
+    "selected": "Selected photo",
+    "editHint": "Describe the detail you want to change below.",
+    "useImage": "Use this photo",
+    "editLabel": "What should change?",
+    "instructionLabel": "Instructions for AI",
+    "editPlaceholder": "For example: change only the plate to white. Keep everything else.",
+    "placeholder": "Describe the scene, colours or details you want (optional).",
+    "edit": "Edit selected photo",
+    "working": "Creating your photo…",
+    "versionsHint": "Each edit saves a new version. Your original stays in the gallery.",
+    "gallery": "Generated photos",
+    "galleryHint": "All generated photos for this menu are saved here. Select one to edit or reuse it.",
+    "loading": "Loading photos…",
+    "loadError": "Could not load photos.",
+    "retry": "Retry",
+    "empty": "Your generated photos will appear here.",
+    "version": "Select photo {number}",
+    "generated": "Generated",
+    "edited": "Edited version",
+    "more": "Load more",
+    "saved": "Photo saved to gallery and added to the form. Save the form to apply it.",
+    "applied": "Photo added to the form. Save the form to apply it.",
+    "importPlaceholder": "For example: focus on drinks and keep the original product names.",
+    "refineImport": "Re-analyze with these instructions"
   }
 }

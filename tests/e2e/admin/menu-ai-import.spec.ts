@@ -91,10 +91,11 @@ test.describe('new menu — AI import (T3.6)', () => {
     const analyze = page.getByTestId('menu-ai-import-analyze');
     await expect(analyze).toBeDisabled();
     await page.getByTestId('menu-ai-import-url').fill('cafelinville.ge/menu');
+    await page.getByTestId('menu-ai-import-instruction').fill('Focus on drinks');
     await analyze.click();
 
     await expect(page.getByTestId('menu-ai-import-preview')).toBeVisible();
-    expect(previewBody).toEqual({ url: 'cafelinville.ge/menu' });
+    expect(previewBody).toEqual({ url: 'cafelinville.ge/menu', instruction: 'Focus on drinks' });
     await expect(page.getByTestId('menu-ai-import-category')).toHaveCount(3);
     await expect(page.getByTestId('menu-ai-import-product')).toHaveCount(6);
     await expect(page.getByTestId('menu-ai-import-name')).toHaveValue('Café Linville');

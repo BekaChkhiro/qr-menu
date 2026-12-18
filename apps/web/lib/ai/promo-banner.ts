@@ -27,6 +27,7 @@ export class PromoBannerError extends Error {
 
 export interface PromoBannerInput {
   title: string;
+  instruction?: string;
   description?: string | null;
   type: PromoBannerType;
   discountValue?: number | null;
@@ -79,6 +80,7 @@ export function buildPromoBannerPrompt(input: PromoBannerInput, referenceCount: 
     input.brandColor
       ? `Use the brand colour ${input.brandColor} subtly in the props, tableware or background.`
       : '',
+    input.instruction ? `User instructions: ${input.instruction}` : '',
     'Soft natural lighting, shallow depth of field, rich but realistic colours, high-end food and drink advertising style.',
     'ABSOLUTELY NO text, letters, words, numbers, prices, percent signs, logos, brand names, printed or etched writing on glasses, bottles or plates, signs, labels or watermarks anywhere in the image. ' +
       'Bottles and cans have completely blank, unprinted labels (or no label). NO people at all — not even blurred figures in the background; the room behind is empty.',
@@ -95,7 +97,13 @@ interface GeminiInlineData {
 
 interface GeminiResponse {
   candidates?: Array<{
-    content?: { parts?: Array<{ text?: string; inlineData?: GeminiInlineData; inline_data?: GeminiInlineData }> };
+    content?: {
+      parts?: Array<{
+        text?: string;
+        inlineData?: GeminiInlineData;
+        inline_data?: GeminiInlineData;
+      }>;
+    };
   }>;
   promptFeedback?: { blockReason?: string };
 }
@@ -150,7 +158,10 @@ export async function generatePromoBanner(input: PromoBannerInput): Promise<Gene
 
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    throw new PromoBannerError('UPSTREAM_FAILED', `Gemini responded ${res.status}: ${detail.slice(0, 300)}`);
+    throw new PromoBannerError(
+      'UPSTREAM_FAILED',
+      `Gemini responded ${res.status}: ${detail.slice(0, 300)}`
+    );
   }
 
   const json = (await res.json().catch(() => ({}))) as GeminiResponse;

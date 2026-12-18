@@ -1,29 +1,16 @@
+import { comboImageSchema } from '@/lib/validations/ai-image';
+import { editGeneratedImage } from '@/lib/ai/edit-image';
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { auth } from '@/lib/auth/auth';
 import { prisma } from '@/lib/db';
-import {
-  handleApiError,
-  createSuccessResponse,
-  createErrorResponse,
-  ERROR_CODES,
-} from '@/lib/api';
+import { handleApiError, createSuccessResponse, createErrorResponse, ERROR_CODES } from '@/lib/api';
 import { hasFeature } from '@/lib/auth/permissions';
 import { isCloudinaryConfigured, uploadImage } from '@/lib/cloudinary';
-import {
-  ComboImageError,
-  MAX_COMBO_IMAGE_INPUTS,
-  generateComboImage,
-  isComboImageConfigured,
-} from '@/lib/ai/combo-image';
+import { ComboImageError, generateComboImage, isComboImageConfigured } from '@/lib/ai/combo-image';
 import { aiComboImageLimiter } from '@/lib/rate-limit';
 
 // Gemini image generation takes ~10–20s; give the function room.
 export const maxDuration = 60;
-
-const comboImageSchema = z.object({
-  componentIds: z.array(z.string().min(1)).min(2).max(MAX_COMBO_IMAGE_INPUTS),
-});
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -32,9 +19,9 @@ interface RouteParams {
 /**
  * POST /api/menus/:id/products/combo-image — T3.4 (PRO).
  * Generates one combo photo from the photos of the chosen component dishes
- * with Gemini, uploads it to Cloudinary and returns `{ url }`. Nothing is
- * saved here: the drawer puts the URL in the form's imageUrl and the normal
- * product save persists it.
+ * with Gemini, uploads it to Cloudinary and returns `{ url, image }`. Nothing is
+ * applied to a product until the drawer is saved. Every generation is retained
+ * in the menu gallery.
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
@@ -69,7 +56,16 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const body = await request.json().catch(() => null);
-    const { componentIds } = comboImageSchema.parse(body);
+    const input = comboImageSchema.parse(body);
+    const { componentIds } = input;
+
+    const parent = input.parentId
+      ? await prisma.aiImage.findFirst({
+          where: { id: input.parentId, menuId, kind: 'COMBO', menu: { userId } },
+        })
+      : null;
+    if (input.parentId && !parent)
+      return createErrorResponse(ERROR_CODES.NOT_FOUND, 'Image not found', 404);
 
     const products = await prisma.product.findMany({
       where: {
@@ -84,7 +80,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       .filter((p): p is (typeof products)[number] => !!p);
     const withPhotos = ordered.filter((p) => !!p.imageUrl);
 
-    if (withPhotos.length === 0) {
+    if (!parent && withPhotos.length === 0) {
       return createErrorResponse(
         ERROR_CODES.COMBO_NO_PHOTOS,
         'None of the selected dishes has a photo. Add photos to the dishes first.',
@@ -119,14 +115,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     let generated;
     try {
-      generated = await generateComboImage({
-        imageUrls: withPhotos.map((p) => p.imageUrl as string),
-        // Gemini follows English dish names more reliably; fall back to KA.
-        names: withPhotos.map((p) => (p.nameEn ? `${p.nameEn} (${p.nameKa})` : p.nameKa)),
-        missingNames: ordered
-          .filter((p) => !p.imageUrl)
-          .map((p) => (p.nameEn ? `${p.nameEn} (${p.nameKa})` : p.nameKa)),
-      });
+      generated = parent
+        ? await editGeneratedImage(parent.url, input.instruction, 'COMBO')
+        : await generateComboImage({
+            instruction: input.instruction,
+            imageUrls: withPhotos.map((p) => p.imageUrl as string),
+            // Gemini follows English dish names more reliably; fall back to KA.
+            names: withPhotos.map((p) => (p.nameEn ? `${p.nameEn} (${p.nameKa})` : p.nameKa)),
+            missingNames: ordered
+              .filter((p) => !p.imageUrl)
+              .map((p) => (p.nameEn ? `${p.nameEn} (${p.nameKa})` : p.nameKa)),
+          });
     } catch (err) {
       if (err instanceof ComboImageError) {
         console.error('[combo-image] generation failed:', err.code, err.message);
@@ -151,7 +150,18 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       mimeType: generated.mimeType,
     });
 
+    const image = await prisma.aiImage.create({
+      data: {
+        menuId,
+        kind: 'COMBO',
+        prompt: input.instruction,
+        parentId: parent?.id,
+        url: uploaded.url,
+        publicId: uploaded.publicId,
+      },
+    });
     return createSuccessResponse({
+      image,
       url: uploaded.url,
       usedPhotos: withPhotos.length,
       missingPhotos: ordered.length - withPhotos.length,

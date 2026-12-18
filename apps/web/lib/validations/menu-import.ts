@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { aiInstructionSchema } from './ai-image';
 
 // T3.6 — what the AI import preview sends back to be created. The client may
 // have edited the sample, so it is validated again here; sizes mirror the
@@ -14,13 +15,15 @@ const optName = z
   .transform((v) => (v ? v : null));
 
 export const importPreviewUrlSchema = z.object({
+  instruction: aiInstructionSchema,
   url: z
     .string()
     .trim()
     .min(1)
     .max(2000)
     .transform((v) =>
-      /^[a-z][a-z0-9+.-]*:\/\//i.test(v) || /^(javascript|data|file|blob|about|mailto|vbscript):/i.test(v)
+      /^[a-z][a-z0-9+.-]*:\/\//i.test(v) ||
+      /^(javascript|data|file|blob|about|mailto|vbscript):/i.test(v)
         ? v
         : `https://${v}`
     )

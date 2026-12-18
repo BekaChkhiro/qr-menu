@@ -63,7 +63,9 @@ export function buildComboPrompt(
       : '',
     // T3.4 follow-up (2026-12-16): with gemini-3.1-flash-lite-image the names won over the photos
     // when they disagreed (wine names on food photos → clay jugs). Names are now only a weak hint.
-    list ? `Item names, for context only (if a name and a photo disagree, ALWAYS follow the photo): ${list}.` : '',
+    list
+      ? `Item names, for context only (if a name and a photo disagree, ALWAYS follow the photo): ${list}.`
+      : '',
     extra.length
       ? `These items have no photo; add each one simply and realistically next to the others: ${extra.join(', ')}.`
       : '',
@@ -75,7 +77,9 @@ export function buildComboPrompt(
     .join(' ');
 }
 
-export async function fetchSourceImage(url: string): Promise<{ data: string; mimeType: string } | null> {
+export async function fetchSourceImage(
+  url: string
+): Promise<{ data: string; mimeType: string } | null> {
   if (!/^https:\/\//i.test(url)) return null;
   try {
     const res = await fetch(toModelInputUrl(url), {
@@ -100,7 +104,13 @@ interface GeminiInlineData {
 
 interface GeminiResponse {
   candidates?: Array<{
-    content?: { parts?: Array<{ text?: string; inlineData?: GeminiInlineData; inline_data?: GeminiInlineData }> };
+    content?: {
+      parts?: Array<{
+        text?: string;
+        inlineData?: GeminiInlineData;
+        inline_data?: GeminiInlineData;
+      }>;
+    };
     finishReason?: string;
   }>;
   promptFeedback?: { blockReason?: string };
@@ -116,11 +126,13 @@ export async function generateComboImage({
   imageUrls,
   names,
   missingNames = [],
+  instruction = '',
 }: {
   imageUrls: string[];
   names: string[];
   /** Dishes of the set that have no photo — described by name only. */
   missingNames?: string[];
+  instruction?: string;
 }): Promise<GeneratedComboImage> {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -140,7 +152,11 @@ export async function generateComboImage({
       {
         role: 'user',
         parts: [
-          { text: buildComboPrompt(names, sources.length, missingNames) },
+          {
+            text:
+              buildComboPrompt(names, sources.length, missingNames) +
+              (instruction ? ` User instructions: ${instruction}` : ''),
+          },
           ...sources.flatMap((s, i) => [
             { text: `Reference photo ${i + 1}:` },
             { inline_data: { mime_type: s.mimeType, data: s.data } },
@@ -171,7 +187,10 @@ export async function generateComboImage({
 
   if (!res.ok) {
     const detail = await res.text().catch(() => '');
-    throw new ComboImageError('UPSTREAM_FAILED', `Gemini responded ${res.status}: ${detail.slice(0, 300)}`);
+    throw new ComboImageError(
+      'UPSTREAM_FAILED',
+      `Gemini responded ${res.status}: ${detail.slice(0, 300)}`
+    );
   }
 
   const json = (await res.json().catch(() => ({}))) as GeminiResponse;

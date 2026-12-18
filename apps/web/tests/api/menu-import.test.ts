@@ -8,12 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { NextRequest } from 'next/server';
-import {
-  createMockUser,
-  createMockSession,
-  createMockRequest,
-  resetIdCounter,
-} from './setup';
+import { createMockUser, createMockSession, createMockRequest, resetIdCounter } from './setup';
 
 const { mockPrisma, mockTx, mockAuth, mockConsume, mockLookup, mockLog } = vi.hoisted(() => {
   const mockTx = {
@@ -69,7 +64,9 @@ const bigSample = {
 };
 
 /** Duck-typed multipart request: the route only needs headers + formData(). */
-function multipartRequest(files: Array<{ name: string; type: string; size?: number }>): NextRequest {
+function multipartRequest(
+  files: Array<{ name: string; type: string; size?: number }>
+): NextRequest {
   const entries = files.map((f) => ({
     name: f.name,
     type: f.type,
@@ -78,7 +75,10 @@ function multipartRequest(files: Array<{ name: string; type: string; size?: numb
   }));
   return {
     headers: new Headers({ 'content-type': 'multipart/form-data; boundary=x' }),
-    formData: async () => ({ getAll: (key: string) => (key === 'files' ? entries : []) }),
+    formData: async () => ({
+      get: () => null,
+      getAll: (key: string) => (key === 'files' ? entries : []),
+    }),
   } as unknown as NextRequest;
 }
 
@@ -103,8 +103,31 @@ describe('POST /api/menus/import/preview', () => {
 
   it('401 without a session', async () => {
     mockAuth.mockResolvedValue(null);
-    const res = await preview(createMockRequest(PREVIEW_URL, { method: 'POST', body: { url: 'https://x.ge' } }));
+    const res = await preview(
+      createMockRequest(PREVIEW_URL, { method: 'POST', body: { url: 'https://x.ge' } })
+    );
     expect(res.status).toBe(401);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('passes validated instructions for both file and link extraction', async () => {
+    fetchMock.mockResolvedValue(geminiAnswer(bigSample));
+    const request = multipartRequest([{ name: 'menu.jpg', type: 'image/jpeg' }]);
+    const originalForm = await request.formData();
+    request.formData = async () =>
+      ({ ...originalForm, get: () => 'Focus on drinks' }) as unknown as FormData;
+    expect((await preview(request)).status).toBe(200);
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).contents[0].parts.at(-1).text).toContain(
+      'Focus on drinks'
+    );
+    fetchMock.mockClear();
+    const invalid = await preview(
+      createMockRequest(PREVIEW_URL, {
+        method: 'POST',
+        body: { url: 'https://x.ge', instruction: 'x'.repeat(2001) },
+      })
+    );
+    expect(invalid.status).toBe(400);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -147,8 +170,17 @@ describe('POST /api/menus/import/preview', () => {
 
   it.each([
     [[{ name: 'menu.gif', type: 'image/gif' }], 'INVALID_FILE_TYPE'],
-    [[{ name: 'a.pdf', type: 'application/pdf' }, { name: 'b.jpg', type: 'image/jpeg' }], 'INVALID_FILE_TYPE'],
-    [Array.from({ length: 6 }, (_, i) => ({ name: `${i}.jpg`, type: 'image/jpeg' })), 'VALIDATION_ERROR'],
+    [
+      [
+        { name: 'a.pdf', type: 'application/pdf' },
+        { name: 'b.jpg', type: 'image/jpeg' },
+      ],
+      'INVALID_FILE_TYPE',
+    ],
+    [
+      Array.from({ length: 6 }, (_, i) => ({ name: `${i}.jpg`, type: 'image/jpeg' })),
+      'VALIDATION_ERROR',
+    ],
     [[{ name: 'big.jpg', type: 'image/jpeg', size: 9 * 1024 * 1024 }], 'FILE_TOO_LARGE'],
     [[{ name: 'big.pdf', type: 'application/pdf', size: 16 * 1024 * 1024 }], 'FILE_TOO_LARGE'],
     [[], 'VALIDATION_ERROR'],
@@ -164,9 +196,12 @@ describe('POST /api/menus/import/preview', () => {
   it('link: fetches the page safely and sends its text (no scripts) to Gemini', async () => {
     fetchMock
       .mockResolvedValueOnce(
-        new Response('<title>Café Linville</title><script>steal()</script><li>ხინკალი 1.20 ₾</li><li>ჩაქაფული 25 ₾</li>', {
-          headers: { 'content-type': 'text/html' },
-        })
+        new Response(
+          '<title>Café Linville</title><script>steal()</script><li>ხინკალი 1.20 ₾</li><li>ჩაქაფული 25 ₾</li>',
+          {
+            headers: { 'content-type': 'text/html' },
+          }
+        )
       )
       .mockResolvedValueOnce(geminiAnswer(bigSample));
     const res = await preview(
@@ -181,7 +216,10 @@ describe('POST /api/menus/import/preview', () => {
 
   it('link: a private address is refused before any fetch', async () => {
     const res = await preview(
-      createMockRequest(PREVIEW_URL, { method: 'POST', body: { url: 'http://169.254.169.254/latest' } })
+      createMockRequest(PREVIEW_URL, {
+        method: 'POST',
+        body: { url: 'http://169.254.169.254/latest' },
+      })
     );
     const json = await readJson(res);
     expect(res.status).toBe(400);
@@ -190,9 +228,14 @@ describe('POST /api/menus/import/preview', () => {
   });
 
   it('link: an unreadable page → 422 IMPORT_PAGE_UNREADABLE', async () => {
-    fetchMock.mockResolvedValueOnce(new Response('%PDF', { headers: { 'content-type': 'application/pdf' } }));
+    fetchMock.mockResolvedValueOnce(
+      new Response('%PDF', { headers: { 'content-type': 'application/pdf' } })
+    );
     const res = await preview(
-      createMockRequest(PREVIEW_URL, { method: 'POST', body: { url: 'https://cafelinville.ge/menu.pdf' } })
+      createMockRequest(PREVIEW_URL, {
+        method: 'POST',
+        body: { url: 'https://cafelinville.ge/menu.pdf' },
+      })
     );
     expect(res.status).toBe(422);
     expect((await readJson(res)).error!.code).toBe('IMPORT_PAGE_UNREADABLE');
@@ -207,12 +250,16 @@ describe('POST /api/menus/import/preview', () => {
 
   it('retries once without thinkingConfig when the model rejects it', async () => {
     fetchMock
-      .mockResolvedValueOnce(new Response('{"error":{"message":"Unknown field thinking_level"}}', { status: 400 }))
+      .mockResolvedValueOnce(
+        new Response('{"error":{"message":"Unknown field thinking_level"}}', { status: 400 })
+      )
       .mockResolvedValueOnce(geminiAnswer(bigSample));
     const res = await preview(multipartRequest([{ name: 'a.png', type: 'image/png' }]));
     expect(res.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body).generationConfig.thinkingConfig).toBeUndefined();
+    expect(
+      JSON.parse(fetchMock.mock.calls[1][1].body).generationConfig.thinkingConfig
+    ).toBeUndefined();
   });
 
   it('Gemini error → 502 AI_GENERATION_FAILED', async () => {
@@ -284,7 +331,11 @@ describe('POST /api/menus/import/create', () => {
     expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
 
     const menuData = mockTx.menu.create.mock.calls[0][0].data;
-    expect(menuData).toMatchObject({ name: 'კაფე ლინვილი', nameKa: 'კაფე ლინვილი', status: 'DRAFT' });
+    expect(menuData).toMatchObject({
+      name: 'კაფე ლინვილი',
+      nameKa: 'კაფე ლინვილი',
+      status: 'DRAFT',
+    });
     // Georgian name transliterated for the slug.
     expect(menuData.slug).toBe('kafe-linvili');
 
@@ -302,7 +353,9 @@ describe('POST /api/menus/import/create', () => {
     expect(String(rows[0].price)).toBe('0'); // null price → 0
     expect(String(rows[1].price)).toBe('12.5');
     expect(rows[4].sortOrder).toBe(4);
-    expect(mockLog).toHaveBeenCalledWith(expect.objectContaining({ type: 'MENU_CREATED', menuId: 'menu-new' }));
+    expect(mockLog).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'MENU_CREATED', menuId: 'menu-new' })
+    );
   });
 
   it('picks the next free slug when the base is taken', async () => {

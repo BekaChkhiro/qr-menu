@@ -1,17 +1,13 @@
+import { ComboImageError } from '@/lib/ai/combo-image';
+import { bannerImageSchema } from '@/lib/validations/ai-image';
+import { editGeneratedImage } from '@/lib/ai/edit-image';
 import { NextRequest } from 'next/server';
-import { z } from 'zod';
 import { auth } from '@/lib/auth/auth';
 import { prisma } from '@/lib/db';
-import {
-  handleApiError,
-  createSuccessResponse,
-  createErrorResponse,
-  ERROR_CODES,
-} from '@/lib/api';
+import { handleApiError, createSuccessResponse, createErrorResponse, ERROR_CODES } from '@/lib/api';
 import { hasFeature } from '@/lib/auth/permissions';
 import { isCloudinaryConfigured, uploadImage } from '@/lib/cloudinary';
 import {
-  MAX_PROMO_BANNER_REFERENCES,
   PromoBannerError,
   generatePromoBanner,
   isPromoBannerConfigured,
@@ -20,14 +16,6 @@ import { aiPromoBannerLimiter } from '@/lib/rate-limit';
 
 // Gemini image generation takes ~10–20s; give the function room.
 export const maxDuration = 60;
-
-const bannerImageSchema = z.object({
-  titleKa: z.string().trim().min(1).max(120),
-  descriptionKa: z.string().max(1000).optional().nullable(),
-  type: z.enum(['PERCENTAGE', 'BANNER', 'COMBO']),
-  discountValue: z.coerce.number().min(0).max(100).optional().nullable(),
-  productIds: z.array(z.string().min(1)).max(MAX_PROMO_BANNER_REFERENCES).optional(),
-});
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
@@ -39,8 +27,8 @@ interface RouteParams {
  * POST /api/menus/:id/promotions/banner-image — T3.5 (PRO).
  * Generates a text-free 16:9 promotion banner with Gemini from the drawer's
  * current (possibly unsaved) values, uploads it with the promotion preset and
- * returns `{ url }`. Nothing is saved: the drawer sets imageUrl and the normal
- * promotion save persists it.
+ * retains every version in the menu gallery. Applying it to the promotion
+ * still requires the normal drawer save.
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
@@ -76,6 +64,14 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const body = await request.json().catch(() => null);
     const input = bannerImageSchema.parse(body);
+
+    const parent = input.parentId
+      ? await prisma.aiImage.findFirst({
+          where: { id: input.parentId, menuId, kind: 'BANNER', menu: { userId } },
+        })
+      : null;
+    if (input.parentId && !parent)
+      return createErrorResponse(ERROR_CODES.NOT_FOUND, 'Image not found', 404);
 
     if (!isPromoBannerConfigured()) {
       return createErrorResponse(
@@ -122,18 +118,21 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     let generated;
     try {
-      generated = await generatePromoBanner({
-        title: input.titleKa,
-        description: input.descriptionKa,
-        type: input.type,
-        discountValue: input.type === 'PERCENTAGE' ? input.discountValue : null,
-        // Gemini follows English dish names more reliably; fall back to KA.
-        dishNames: ordered.map((p) => (p.nameEn ? `${p.nameEn} (${p.nameKa})` : p.nameKa)),
-        imageUrls: ordered.map((p) => p.imageUrl).filter((u): u is string => !!u),
-        brandColor: brandColor ?? null,
-      });
+      generated = parent
+        ? await editGeneratedImage(parent.url, input.instruction, 'BANNER')
+        : await generatePromoBanner({
+            instruction: input.instruction,
+            title: input.titleKa,
+            description: input.descriptionKa,
+            type: input.type,
+            discountValue: input.type === 'PERCENTAGE' ? input.discountValue : null,
+            // Gemini follows English dish names more reliably; fall back to KA.
+            dishNames: ordered.map((p) => (p.nameEn ? `${p.nameEn} (${p.nameKa})` : p.nameKa)),
+            imageUrls: ordered.map((p) => p.imageUrl).filter((u): u is string => !!u),
+            brandColor: brandColor ?? null,
+          });
     } catch (err) {
-      if (err instanceof PromoBannerError) {
+      if (err instanceof PromoBannerError || err instanceof ComboImageError) {
         console.error('[promo-banner] generation failed:', err.code, err.message);
         if (err.code === 'NOT_CONFIGURED') {
           return createErrorResponse(ERROR_CODES.AI_NOT_CONFIGURED, err.message, 503);
@@ -153,7 +152,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       mimeType: generated.mimeType,
     });
 
-    return createSuccessResponse({ url: uploaded.url });
+    const image = await prisma.aiImage.create({
+      data: {
+        menuId,
+        kind: 'BANNER',
+        prompt: input.instruction,
+        parentId: parent?.id,
+        url: uploaded.url,
+        publicId: uploaded.publicId,
+      },
+    });
+    return createSuccessResponse({ url: uploaded.url, image });
   } catch (error) {
     return handleApiError(error);
   }

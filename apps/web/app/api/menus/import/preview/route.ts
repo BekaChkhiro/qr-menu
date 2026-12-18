@@ -1,11 +1,7 @@
+import { aiInstructionSchema } from '@/lib/validations/ai-image';
 import { NextRequest } from 'next/server';
 import { auth } from '@/lib/auth/auth';
-import {
-  handleApiError,
-  createSuccessResponse,
-  createErrorResponse,
-  ERROR_CODES,
-} from '@/lib/api';
+import { handleApiError, createSuccessResponse, createErrorResponse, ERROR_CODES } from '@/lib/api';
 import {
   IMPORT_IMAGE_TYPES,
   IMPORT_MAX_INLINE_BYTES,
@@ -55,7 +51,10 @@ async function readFiles(form: FormData): Promise<MenuImportFile[] | InputError>
   const images = typed.filter((f) => IMPORT_IMAGE_TYPES.includes(f.mimeType));
 
   if (pdfs.length + images.length !== typed.length) {
-    return { code: 'INVALID_FILE_TYPE', message: 'Only JPG, PNG, WEBP, HEIC photos or one PDF are supported' };
+    return {
+      code: 'INVALID_FILE_TYPE',
+      message: 'Only JPG, PNG, WEBP, HEIC photos or one PDF are supported',
+    };
   }
   if (pdfs.length > 0 && (pdfs.length > 1 || images.length > 0)) {
     return { code: 'INVALID_FILE_TYPE', message: 'Upload either photos or a single PDF' };
@@ -67,7 +66,10 @@ async function readFiles(form: FormData): Promise<MenuImportFile[] | InputError>
     const max = mimeType === IMPORT_PDF_TYPE ? IMPORT_MAX_PDF_BYTES : IMPORT_MAX_PHOTO_BYTES;
     if (file.size === 0) return { code: 'INVALID_FILE_TYPE', message: `${file.name} is empty` };
     if (file.size > max) {
-      return { code: 'FILE_TOO_LARGE', message: `${file.name} is larger than ${max / (1024 * 1024)}MB` };
+      return {
+        code: 'FILE_TOO_LARGE',
+        message: `${file.name} is larger than ${max / (1024 * 1024)}MB`,
+      };
     }
   }
   const total = typed.reduce((sum, f) => sum + f.file.size, 0);
@@ -100,12 +102,14 @@ export async function POST(request: NextRequest) {
 
     let files: MenuImportFile[] | undefined;
     let url: string | undefined;
+    let instruction = '';
     const contentType = request.headers.get('content-type') ?? '';
     if (contentType.includes('multipart/form-data')) {
       const form = await request.formData().catch(() => null);
       if (!form) {
         return createErrorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid upload', 400);
       }
+      instruction = aiInstructionSchema.parse(form.get('instruction') ?? '');
       const result = await readFiles(form);
       if (!Array.isArray(result)) {
         return createErrorResponse(ERROR_CODES[result.code], result.message, 400);
@@ -113,7 +117,9 @@ export async function POST(request: NextRequest) {
       files = result;
     } else {
       const body = await request.json().catch(() => null);
-      url = importPreviewUrlSchema.parse(body).url;
+      const parsed = importPreviewUrlSchema.parse(body);
+      url = parsed.url;
+      instruction = parsed.instruction;
     }
 
     if (!isMenuImportConfigured()) {
@@ -135,7 +141,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-      const sample = await extractMenuSample({ files, url });
+      const sample = await extractMenuSample({ files, url, instruction });
       return createSuccessResponse(sample);
     } catch (err) {
       if (!(err instanceof MenuImportError)) throw err;
@@ -144,7 +150,11 @@ export async function POST(request: NextRequest) {
         case 'NOT_CONFIGURED':
           return createErrorResponse(ERROR_CODES.AI_NOT_CONFIGURED, err.message, 503);
         case 'URL_BLOCKED':
-          return createErrorResponse(ERROR_CODES.IMPORT_URL_BLOCKED, 'This link cannot be used.', 400);
+          return createErrorResponse(
+            ERROR_CODES.IMPORT_URL_BLOCKED,
+            'This link cannot be used.',
+            400
+          );
         case 'PAGE_UNREADABLE':
           return createErrorResponse(ERROR_CODES.IMPORT_PAGE_UNREADABLE, err.message, 422);
         case 'NOTHING_FOUND':

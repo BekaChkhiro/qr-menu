@@ -20,6 +20,7 @@ const { mockPrisma, mockAuth, mockUpload, mockConsume } = vi.hoisted(() => ({
     menu: { findFirst: vi.fn() },
     user: { findUnique: vi.fn() },
     product: { findMany: vi.fn() },
+    aiImage: { findFirst: vi.fn(), create: vi.fn() },
   },
   mockAuth: vi.fn(),
   mockUpload: vi.fn(),
@@ -49,7 +50,12 @@ describe('POST /api/menus/:id/promotions/banner-image', () => {
   const ctx = () => createRouteContext({ id: menu.id });
   const post = (body: unknown) => POST(createMockRequest(url, { method: 'POST', body }), ctx());
 
-  const valid = { titleKa: 'საღამოს ფასდაკლება', descriptionKa: 'ყველა ცხელ კერძზე', type: 'PERCENTAGE', discountValue: 20 };
+  const valid = {
+    titleKa: 'საღამოს ფასდაკლება',
+    descriptionKa: 'ყველა ცხელ კერძზე',
+    type: 'PERCENTAGE',
+    discountValue: 20,
+  };
 
   const dishes = [
     {
@@ -70,7 +76,14 @@ describe('POST /api/menus/:id/promotions/banner-image', () => {
         candidates: [
           {
             content: {
-              parts: [{ inlineData: { mimeType: 'image/png', data: Buffer.from('PNGDATA').toString('base64') } }],
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: 'image/png',
+                    data: Buffer.from('PNGDATA').toString('base64'),
+                  },
+                },
+              ],
             },
           },
         ],
@@ -86,10 +99,19 @@ describe('POST /api/menus/:id/promotions/banner-image', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetIdCounter();
+    mockPrisma.aiImage.findFirst.mockResolvedValue(null);
+    mockPrisma.aiImage.create.mockImplementation(async ({ data }) => ({
+      id: 'new-image',
+      ...data,
+    }));
     process.env.GEMINI_API_KEY = 'test-gemini-key';
     vi.stubGlobal('fetch', fetchMock);
     mockAuth.mockResolvedValue(createMockSession(pro));
-    mockPrisma.menu.findFirst.mockResolvedValue({ id: menu.id, primaryColor: '#000000', accentColor: '#B8633D' });
+    mockPrisma.menu.findFirst.mockResolvedValue({
+      id: menu.id,
+      primaryColor: '#000000',
+      accentColor: '#B8633D',
+    });
     mockPrisma.user.findUnique.mockResolvedValue({ plan: 'PRO' });
     mockPrisma.product.findMany.mockResolvedValue(dishes);
     mockConsume.mockResolvedValue({ success: true, remaining: 19, reset: Date.now() + 1000 });
@@ -100,7 +122,10 @@ describe('POST /api/menus/:id/promotions/banner-image', () => {
     fetchMock.mockImplementation(async (input: string) =>
       input === GEMINI_URL
         ? geminiOk()
-        : new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'image/jpeg' } })
+        : new Response(new Uint8Array([1, 2, 3]), {
+            status: 200,
+            headers: { 'content-type': 'image/jpeg' },
+          })
     );
   });
 
@@ -108,6 +133,80 @@ describe('POST /api/menus/:id/promotions/banner-image', () => {
     vi.unstubAllGlobals();
     if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalKey;
+  });
+
+  it('rejects missing/foreign images before any paid request', async () => {
+    const response = await post({ parentId: 'foreign-image', instruction: 'White plate only' });
+    expect(response.status).toBe(404);
+    expect(mockPrisma.aiImage.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'foreign-image',
+        menuId: menu.id,
+        kind: 'BANNER',
+        menu: { userId: pro.id },
+      },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(mockPrisma.aiImage.create).not.toHaveBeenCalled();
+  });
+
+  it('requires an instruction for edits and rejects overly long instructions', async () => {
+    expect((await post({ parentId: 'old-image', instruction: '  ' })).status).toBe(400);
+    expect((await post({ ...valid, instruction: 'x'.repeat(2001) })).status).toBe(400);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('edits only the stored source and retains the parent/version/instruction', async () => {
+    const parentUrl = 'https://res.cloudinary.com/demo/image/upload/v2/old.png';
+    mockPrisma.aiImage.findFirst.mockResolvedValue({ id: 'old-image', url: parentUrl });
+    const response = await post({
+      parentId: 'old-image',
+      instruction: 'Change only the plate to white',
+    });
+    expect(response.status).toBe(200);
+    const sent = JSON.parse(fetchMock.mock.calls.find(([u]) => u === GEMINI_URL)![1].body);
+    expect(sent.contents[0].parts[0].text).toContain('Change ONLY');
+    expect(sent.contents[0].parts[0].text).toContain('Change only the plate to white');
+    expect(
+      sent.contents[0].parts.filter((p: { inline_data?: unknown }) => p.inline_data)
+    ).toHaveLength(1);
+    expect(fetchMock.mock.calls.filter(([u]) => u !== GEMINI_URL)).toHaveLength(1);
+    expect(fetchMock.mock.calls[0][0]).toContain('/old.png');
+    expect(mockPrisma.aiImage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        menuId: menu.id,
+        kind: 'BANNER',
+        parentId: 'old-image',
+        prompt: 'Change only the plate to white',
+      }),
+    });
+  });
+
+  it('sends generation instructions and saves the result even before form save', async () => {
+    const response = await post({ ...valid, instruction: 'Use a warm wooden table' });
+    expect(response.status).toBe(200);
+    const sent = JSON.parse(fetchMock.mock.calls.find(([u]) => u === GEMINI_URL)![1].body);
+    expect(sent.contents[0].parts[0].text).toContain('Use a warm wooden table');
+    expect(mockPrisma.aiImage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        menuId: menu.id,
+        kind: 'BANNER',
+        prompt: 'Use a warm wooden table',
+        parentId: undefined,
+      }),
+    });
+  });
+
+  it('never falls back to generating a new scene if the edit source fails', async () => {
+    mockPrisma.aiImage.findFirst.mockResolvedValue({
+      id: 'old-image',
+      url: 'https://res.cloudinary.com/demo/image/upload/v2/old.png',
+    });
+    fetchMock.mockResolvedValue(new Response('missing', { status: 404 }));
+    const response = await post({ parentId: 'old-image', instruction: 'Change the plate' });
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(fetchMock.mock.calls.some(([u]) => u === GEMINI_URL)).toBe(false);
+    expect(mockPrisma.aiImage.create).not.toHaveBeenCalled();
   });
 
   it('401 without a session', async () => {
@@ -185,7 +284,7 @@ describe('POST /api/menus/:id/promotions/banner-image', () => {
     const body = await parseJsonResponse(res);
 
     expect(res.status).toBe(200);
-    expect(body).toEqual({
+    expect(body).toMatchObject({
       success: true,
       data: { url: 'https://res.cloudinary.com/demo/image/upload/v2/banner.png' },
     });
@@ -213,12 +312,19 @@ describe('POST /api/menus/:id/promotions/banner-image', () => {
   });
 
   it('200 with products: scoped to this menu + owner, their photos become references', async () => {
-    const res = await post({ titleKa: 'კომბო', type: 'COMBO', productIds: ['p1', 'p2', 'foreign'] });
+    const res = await post({
+      titleKa: 'კომბო',
+      type: 'COMBO',
+      productIds: ['p1', 'p2', 'foreign'],
+    });
     expect(res.status).toBe(200);
 
     expect(mockPrisma.product.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: { in: ['p1', 'p2', 'foreign'] }, category: { menuId: menu.id, menu: { userId: pro.id } } },
+        where: {
+          id: { in: ['p1', 'p2', 'foreign'] },
+          category: { menuId: menu.id, menu: { userId: pro.id } },
+        },
       })
     );
     expect(fetchMock).toHaveBeenCalledWith(
@@ -245,7 +351,9 @@ describe('buildPromoBannerPrompt (T3.7)', () => {
   it('makes the promotion subject the hero and asks the model to identify it', () => {
     const prompt = buildPromoBannerPrompt(wine, 0);
     expect(prompt).toContain('შაბათ-კვირას ღვინო -15% — ქართული ღვინოები შაბათსა და კვირას');
-    expect(prompt).toContain('work out what product or category the title and description are about');
+    expect(prompt).toContain(
+      'work out what product or category the title and description are about'
+    );
     expect(prompt).toContain('prominent hero');
     expect(prompt).toContain('wine promotion shows wine bottles');
     expect(prompt).not.toContain('Choose food and drinks that fit');
@@ -254,7 +362,9 @@ describe('buildPromoBannerPrompt (T3.7)', () => {
   it('asks for one continuous scene with no split, collage or second background', () => {
     const prompt = buildPromoBannerPrompt(wine, 0);
     expect(prompt).toContain('ONE single continuous photograph');
-    expect(prompt).toContain('same table surface and the same background run across the entire frame');
+    expect(prompt).toContain(
+      'same table surface and the same background run across the entire frame'
+    );
     expect(prompt).toContain('off-centre');
     expect(prompt).toMatch(/No split screen, no collage/);
     expect(prompt).toContain('no second or different background');
@@ -272,7 +382,9 @@ describe('buildPromoBannerPrompt (T3.7)', () => {
   });
 
   it('uses the Georgian café spread only as a last resort when nothing is linked', () => {
-    expect(buildPromoBannerPrompt(wine, 0)).toContain('Only if the title and description name no product at all');
+    expect(buildPromoBannerPrompt(wine, 0)).toContain(
+      'Only if the title and description name no product at all'
+    );
     const withDishes = buildPromoBannerPrompt(
       { title: 'კომბო', type: 'COMBO', dishNames: ['Adjarian khachapuri'] },
       1
